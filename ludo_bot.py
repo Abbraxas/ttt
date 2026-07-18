@@ -120,13 +120,21 @@ def draw_board(g: Game) -> io.BytesIO:
             # Highlight
             d.ellipse([cx-12, cy-18, cx+12, cy-8], fill='#fff', outline=None)
             # Number
-            d.text((cx-6, cy-10), str(i+1), fill='#fff')
+            d.text((cx-6, cy-10), str(i+1), fill='#fff', font=font)
     
     # Turn indicator
     turn = "🔴 YOUR TURN" if g.turn==0 else "🟢 CPU" if g.mode=="cpu" else "🟢 P2"
-    d.text((10, 10), turn, fill='#00ff00' if g.turn==1 else '#ff0000')
+    # Load proper font
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20)
+    except:
+        font = ImageFont.load_default()
+    
+    # Use plain text instead of emojis
+    turn_text = "RED TURN" if g.turn==0 else "CPU TURN" if g.mode=="cpu" else "P2 TURN"
+    d.text((10, 10), turn_text, fill='#00ff00' if g.turn==1 else '#ff0000', font=font)
     if g.dice > 0:
-        d.text((10, 35), f"🎲 {g.dice}", fill='#fff')
+        d.text((10, 35), f"DICE: {g.dice}", fill='#fff', font=font)
     
     buf = io.BytesIO()
     img.save(buf, 'PNG')
