@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Axiom Sudoku Bot - FINAL FINAL FIXED VERSION
+Axiom Sudoku Bot - FINAL PRODUCTION READY
+Features 3x3 Numpad for perfect Telegram rendering
 """
 
 import os
@@ -251,7 +252,7 @@ class SudokuGame:
 def create_button_grid(game: SudokuGame) -> list:
     keyboard = []
     
-    # 9x9 Grid
+    # 1. 9x9 Grid
     for i in range(9):
         row_buttons = []
         for j in range(9):
@@ -262,34 +263,34 @@ def create_button_grid(game: SudokuGame) -> list:
             cell_id = f"c{i}{j}"
             
             if num == 0:
-                btn = InlineKeyboardButton(" ", callback_data=cell_id, style=ButtonStyle.DANGER)
+                btn = InlineKeyboardButton("🔴", callback_data=cell_id, style=ButtonStyle.DANGER)
             else:
                 btn = InlineKeyboardButton(f"{num}", callback_data=cell_id, style=ButtonStyle.SUCCESS)
             
             row_buttons.append(btn)
-        
-        # Verify exactly 9 buttons
-        if len(row_buttons) != 9:
-            logger.error(f"Row {i} has {len(row_buttons)} buttons!")
-        
         keyboard.append(row_buttons)
     
+    # 2. Separator
     keyboard.append([InlineKeyboardButton("───────────────", callback_data="sep_main")])
     
-    # FIXED: Explicitly create 9 number buttons (1-9)
-    number_row = [
+    # 3. 3x3 Number Keypad (Perfectly fits Telegram width & looks like real Sudoku pad)
+    keyboard.append([
         InlineKeyboardButton("1", callback_data="n1", style=ButtonStyle.PRIMARY),
         InlineKeyboardButton("2", callback_data="n2", style=ButtonStyle.PRIMARY),
         InlineKeyboardButton("3", callback_data="n3", style=ButtonStyle.PRIMARY),
+    ])
+    keyboard.append([
         InlineKeyboardButton("4", callback_data="n4", style=ButtonStyle.PRIMARY),
         InlineKeyboardButton("5", callback_data="n5", style=ButtonStyle.PRIMARY),
         InlineKeyboardButton("6", callback_data="n6", style=ButtonStyle.PRIMARY),
+    ])
+    keyboard.append([
         InlineKeyboardButton("7", callback_data="n7", style=ButtonStyle.PRIMARY),
         InlineKeyboardButton("8", callback_data="n8", style=ButtonStyle.PRIMARY),
         InlineKeyboardButton("9", callback_data="n9", style=ButtonStyle.PRIMARY),
-    ]
-    keyboard.append(number_row)
+    ])
     
+    # 4. Action Buttons
     keyboard.append([
         InlineKeyboardButton("💡 Hint (-5%)", callback_data="hint", style=ButtonStyle.SUCCESS),
         InlineKeyboardButton("↩️ Undo (-10%)", callback_data="undo", style=ButtonStyle.DANGER)
@@ -303,9 +304,6 @@ def create_button_grid(game: SudokuGame) -> list:
 
 
 async def send_game_image(query_or_msg, game: SudokuGame, is_callback: bool = False) -> None:
-    """
-    query_or_msg: CallbackQuery if is_callback=True, else Message
-    """
     img_bytes = game.image_gen.create_sudoku_image(puzzle=game.initial_puzzle, filled_cells=game.filled_cells)
     keyboard = create_button_grid(game)
     reply_markup = InlineKeyboardMarkup(keyboard)
@@ -318,13 +316,11 @@ async def send_game_image(query_or_msg, game: SudokuGame, is_callback: bool = Fa
     
     try:
         if is_callback:
-            # FIXED: query_or_msg is CallbackQuery, use edit_message_media directly
             await query_or_msg.edit_message_media(
                 media=InputMediaPhoto(media=img_bytes, caption=caption, parse_mode=ParseMode.MARKDOWN),
                 reply_markup=reply_markup
             )
         else:
-            # query_or_msg is Message
             await query_or_msg.reply_photo(
                 photo=img_bytes, 
                 caption=caption, 
@@ -417,7 +413,7 @@ async def stats_cmd(client: Client, message: Message) -> None:
         f"🟢 Easy: {stats.get('easy', 0)}\n"
         f"🟡 Medium: {stats.get('medium', 0)}\n"
         f"🟠 Hard: {stats.get('hard', 0)}\n"
-        f" Expert: {stats.get('expert', 0)}"
+        f"🔴 Expert: {stats.get('expert', 0)}"
     )
     await message.reply_text(text, parse_mode=ParseMode.MARKDOWN)
 
@@ -436,7 +432,7 @@ async def check_stats_cmd(client: Client, message: Message) -> None:
         f"✅ Games Won: {stats['games_won']}\n\n"
         f"🟢 Easy: {stats.get('easy', 0)}\n"
         f"🟡 Medium: {stats.get('medium', 0)}\n"
-        f" Hard: {stats.get('hard', 0)}\n"
+        f"🟠 Hard: {stats.get('hard', 0)}\n"
         f"🔴 Expert: {stats.get('expert', 0)}"
     )
     await message.reply_text(text, parse_mode=ParseMode.MARKDOWN)
@@ -510,7 +506,6 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
     game = game_data['game']
     data = query.data
     
-    # Handle exact matches FIRST
     if data == "newgame":
         await query.answer("ℹ️ Use /new or /easy /medium /hard /expert", show_alert=True)
         return
@@ -522,25 +517,24 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
         success, msg = game.undo_last_move()
         if success:
             await query.answer(f"{msg} (-{penalty} pts)")
-            await send_game_image(query, game, is_callback=True)  # FIXED: Pass query directly
+            await send_game_image(query, game, is_callback=True)
         else:
             await query.answer(msg, show_alert=True)
         return
 
     elif data == "hint":
         if game.hints_used >= MAX_HINTS:
-            return await query.answer(" Max hints reached!", show_alert=True)
+            return await query.answer("⛔ Max hints reached!", show_alert=True)
         penalty = int(SCORES.get(game.difficulty, 100) * 0.05)
         _, msg = game.get_hint()
         await query.answer(f"Hint applied! (-{penalty} pts)")
-        await send_game_image(query, game, is_callback=True)  # FIXED: Pass query directly
+        await send_game_image(query, game, is_callback=True)
         return
 
     elif data.startswith("sep"):
         await query.answer()
         return
 
-    # Handle Cell Selection
     if data.startswith("c") and len(data) == 3:
         row, col = int(data[1]), int(data[2])
         if game.initial_puzzle[row][col] != 0:
@@ -548,7 +542,6 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
         game.selected_cell = (row, col)
         await query.answer(f"Selected: ({row+1},{col+1})\nTap a number!")
         
-    # Handle Number Input
     elif data.startswith("n") and len(data) == 2:
         if game.selected_cell is None:
             return await query.answer("⚠️ First tap 🔴 cell!", show_alert=True)
@@ -575,13 +568,13 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
                 )
                 await query.message.reply_text(win_msg, parse_mode=ParseMode.MARKDOWN)
             
-            await send_game_image(query, game, is_callback=True)  # FIXED: Pass query directly
+            await send_game_image(query, game, is_callback=True)
         else:
-            await query.answer(f" {msg}", show_alert=True)
+            await query.answer(f"❌ {msg}", show_alert=True)
 
 
 if __name__ == "__main__":
-    logger.info(" Axiom Sudoku Bot starting...")
+    logger.info("🚀 Axiom Sudoku Bot starting...")
     logger.info(f"📦 Redis: {'Connected' if redis_client else 'In-Memory'}")
     try:
         app.run()
