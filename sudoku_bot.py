@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-"""
-Sudoku Telegram Bot
-A production-ready Sudoku game bot for Telegram
-"""
-
 import os
 import sys
 import json
