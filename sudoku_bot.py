@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-"""
-Sudoku Telegram Bot - Pyrogram Version with Colored Buttons
-Production-ready with beautiful UI & ButtonStyle
-"""
-
 import os
 import sys
 import json
@@ -289,11 +283,11 @@ async def send_game_image(message_or_query, game: SudokuGame, is_callback: bool 
     
     if is_callback:
         await message_or_query.edit_message_media(
-            media=InputMediaPhoto(media=img_bytes, caption=caption, parse_mode="Markdown"),
+            media=InputMediaPhoto(media=img_bytes, caption=caption, parse_mode="markdown"),
             reply_markup=reply_markup
         )
     else:
-        await message_or_query.reply_photo(photo=img_bytes, caption=caption, reply_markup=reply_markup, parse_mode="Markdown")
+        await message_or_query.reply_photo(photo=img_bytes, caption=caption, reply_markup=reply_markup, parse_mode="markdown")
 
 
 # ================= COMMANDS =================
@@ -321,7 +315,7 @@ async def start_cmd(client: Client, message: Message):
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🧠 *Ready to challenge your brain?*"
     )
-    await message.reply_text(welcome_text, parse_mode="Markdown")
+    await message.reply_text(welcome_text, parse_mode="markdown")
 
 
 @app.on_message(filters.command(["new", "easy", "medium", "hard", "expert"]))
@@ -374,7 +368,7 @@ async def solve_cmd(client: Client, message: Message):
         for j in range(9):
             game.filled_cells[(i, j)] = game.solution[i][j]
     
-    await message.reply_text("📋 *SOLUTION:* All cells filled!", parse_mode="Markdown")
+    await message.reply_text("📋 *SOLUTION:* All cells filled!", parse_mode="markdown")
     await send_game_image(message, game, is_callback=False)
 
 
@@ -419,7 +413,7 @@ async def button_callback(client: Client, query: CallbackQuery):
                     f"❌ Errors: {game.errors}\n"
                     f"⭐ Score: {score}\n\n"
                     f"Play again: /new",
-                    parse_mode="Markdown"
+                    parse_mode="markdown"
                 )
             await send_game_image(query.message, game, is_callback=True)
         else:
