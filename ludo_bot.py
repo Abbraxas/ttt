@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
 """
-Axiom Ludo Bot - INLINE MODE FIXED
-Uses Article result instead of Photo (no URL needed)
+Axiom Ludo Bot - SIMPLE COMMAND BASED (No Inline Mode Issues)
+Group chat mein /newludo se game start, /join se dost join kare
 """
 
 import os
 import random
 import logging
 import io
-from typing import Dict, List
+import asyncio
+from typing import Dict, List, Optional
 
 from pyrogram import Client, filters
-from pyrogram.types import (
-    Message, InlineKeyboardButton, InlineKeyboardMarkup,
-    CallbackQuery, InlineQuery, InlineQueryResultArticle,
-    InputTextMessageContent
-)
+from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, InputMediaPhoto
 from pyrogram.enums import ParseMode
 from PIL import Image, ImageDraw, ImageFont
 from dotenv import load_dotenv
@@ -39,7 +36,8 @@ try:
 except:
     FONT = ImageFont.load_default()
 
-games: Dict[str, dict] = {}
+# Games stored by chat_id
+games: Dict[int, dict] = {}
 
 # LUDO PATH (52 steps clockwise)
 PATH = []
@@ -59,15 +57,16 @@ BASE_G = [(10,10),(10,13),(13,10),(13,13)]
 SAFE = {0, 8, 13, 21, 26, 34, 39, 47}
 
 class LudoGame:
-    def __init__(self, game_id: str):
-        self.id = game_id
-        self.players = {}
+    def __init__(self, chat_id: int):
+        self.chat_id = chat_id
+        self.players = {}  # 0: user_id, 1: user_id
+        self.player_names = {}  # 0: name, 1: name
         self.turn = 0
         self.dice = 0
         self.waiting_token = False
         self.winner = None
         self.tokens = {0: [-1]*4, 1: [-1]*4}
-        self.chat_id = None
+        self.message_id = None
     
     def roll(self) -> int:
         self.dice = random.randint(1, 6)
@@ -166,152 +165,154 @@ def draw_board(g: LudoGame) -> io.BytesIO:
     buf.seek(0)
     return buf
 
-@app.on_inline_query()
-async def inline_query(client: Client, query: InlineQuery):
-    """Inline query - Create new game"""
-    game_id = f"ludo_{query.from_user.id}_{random.randint(1000,9999)}"
-    game = LudoGame(game_id)
-    game.players[0] = query.from_user.id
-    games[game_id] = game
-    
-    text = (
-        f"🎮 NEW LUDO GAME\n"
-        f"Game ID: {game_id}\n\n"
-        f"🔴 Red (P1): {query.from_user.mention}\n"
-        f"🟢 Green (P2): Waiting...\n\n"
-        f"How to play:\n"
-        f"1. Share in a group\n"
-        f"2. Second player clicks Join\n"
-        f"3. Type /roll to roll dice\n"
-        f"4. Type 1-4 to move token"
-    )
-    
-    results = [
-        InlineQueryResultArticle(
-            id=game_id,
-            title="🎮 Start New Ludo Game",
-            description="Click to create a Ludo game",
-            input_message_content=InputTextMessageContent(
-                message_text=text,
-                parse_mode=ParseMode.MARKDOWN
-            ),
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🟢 Join as Green", callback_data=f"join_{game_id}")
-            ]])
-        )
-    ]
-    
-    await query.answer(results, cache_time=0)
-
-@app.on_callback_query(filters.regex("^join_"))
-async def join_game(client: Client, query: CallbackQuery):
-    """Second player joins"""
-    parts = query.data.split("_")
-    game_id = f"{parts[1]}_{parts[2]}_{parts[3]}"
-    if game_id not in games:
-        return await query.answer("Game not found!", show_alert=True)
-    
-    game = games[game_id]
-    if game.players.get(1):
-        return await query.answer("Game already full!", show_alert=True)
-    
-    game.players[1] = query.from_user.id
-    # Check if message is in a group/channel
-    if query.message.chat:
-        game.chat_id = query.message.chat.id
-    else:
-        # If in private chat, use user's id as chat_id
-        game.chat_id = query.from_user.id
-        await query.answer("⚠️ Please share this game in a group to play with friends!", show_alert=False)
-    
+async def send_board(game: LudoGame, caption: str, msg_obj=None):
+    """Send or update game board"""
     img = draw_board(game)
     
+    try:
+        if msg_obj and hasattr(msg_obj, 'edit_message_media'):
+            await msg_obj.edit_message_media(
+                InputMediaPhoto(media=img, caption=caption, parse_mode=ParseMode.MARKDOWN)
+            )
+        else:
+            msg = await app.send_photo(game.chat_id, photo=img, caption=caption, parse_mode=ParseMode.MARKDOWN)
+            game.message_id = msg.id
+    except Exception as e:
+        logger.error(f"Send error: {e}")
+
+@app.on_message(filters.command("newludo"))
+async def new_ludo(client: Client, message: Message):
+    """Create new Ludo game in group"""
+    chat_id = message.chat.id
+    
+    if chat_id in games:
+        return await message.reply("❌ Game already active! Wait for it to finish or use /resetludo")
+    
+    game = LudoGame(chat_id)
+    game.players[0] = message.from_user.id
+    game.player_names[0] = message.from_user.mention
+    games[chat_id] = game
+    
     text = (
-        f"🎮 **LUDO GAME STARTED!**\n"
-        f"🔴 Red: {query.message.from_user.mention}\n"
-        f"🟢 Green: {query.from_user.mention}\n\n"
+        f"🎮 **NEW LUDO GAME CREATED!**\n\n"
+        f"🔴 **Red (Player 1):** {message.from_user.mention}\n"
+        f"🟢 **Green (Player 2):** Waiting for someone to join...\n\n"
+        f"📝 **How to join:** Type `/joinludo`\n"
+        f"🎲 **How to play:** Type `/roll` on your turn\n"
+        f"🔢 **Move token:** Type 1, 2, 3, or 4"
+    )
+    
+    await message.reply(text, parse_mode=ParseMode.MARKDOWN)
+
+@app.on_message(filters.command("joinludo"))
+async def join_ludo(client: Client, message: Message):
+    """Join existing game"""
+    chat_id = message.chat.id
+    
+    if chat_id not in games:
+        return await message.reply("❌ No active game! Use /newludo first")
+    
+    game = games[chat_id]
+    
+    if game.players.get(1):
+        return await message.reply("⛔ Game already full! Red player starts.")
+    
+    if message.from_user.id == game.players[0]:
+        return await message.reply("⛔ You already created the game! Wait for someone else to join.")
+    
+    game.players[1] = message.from_user.id
+    game.player_names[1] = message.from_user.mention
+    
+    text = (
+        f"✅ **{message.from_user.mention} joined as GREEN!**\n\n"
+        f" Red: {game.player_names[0]}\n"
+        f"🟢 Green: {game.player_names[1]}\n\n"
         f"🎲 **Red's turn!** Type `/roll` to begin."
     )
     
-    await query.message.edit_caption(caption=text, reply_markup=None)
-    # Send the board image
-    await query.message.reply_photo(photo=img, caption="🎮 Game Board")
-    await query.answer("✅ Joined as Green! Red starts.")
+    await message.reply(text, parse_mode=ParseMode.MARKDOWN)
+    
+    # Send initial board
+    img = draw_board(game)
+    await app.send_photo(chat_id, photo=img, caption=" Game Board - Red starts!")
 
 @app.on_message(filters.command("roll"))
-async def roll_command(client: Client, message: Message):
+async def roll_dice(client: Client, message: Message):
     """Roll dice"""
     chat_id = message.chat.id
     
-    game = None
-    for g in games.values():
-        if g.chat_id == chat_id and g.winner is None:
-            game = g
-            break
+    if chat_id not in games:
+        return await message.reply("❌ No active game! Use /newludo")
     
-    if not game:
-        return await message.reply("❌ No active game found! Make sure you shared the game in this group.")
+    game = games[chat_id]
+    
+    if not game.players.get(1):
+        return await message.reply("⏳ Waiting for second player to join with /joinludo")
     
     if message.from_user.id != game.players[game.turn]:
-        return await message.reply(f"⛔ Not your turn! {['Red', 'Green'][game.turn]}'s turn.")
+        current_player = game.player_names[game.turn]
+        return await message.reply(f"⛔ Not your turn! {current_player}'s turn.")
     
     if game.waiting_token:
-        return await message.reply("⏳ Select a token first! Type 1, 2, 3, or 4")
+        return await message.reply(" Select a token first! Type 1, 2, 3, or 4")
     
     dice = game.roll()
     moves = game.valid_moves(game.turn)
     
-    player_name = "Red" if game.turn == 0 else "Green"
+    player_name = game.player_names[game.turn]
+    player_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
     
     if not moves:
-        text = f"🎲 **{player_name} rolled {dice}**\n❌ No valid moves! "
+        text = f"🎲 **{player_color} {player_name} rolled {dice}**\n❌ No valid moves! "
         if dice != 6:
             text += "Turn skipped.\n\n"
             game.turn = 1 - game.turn
-            next_player = "Red" if game.turn == 0 else "Green"
-            text += f"➡️ **{next_player}'s turn** - Type `/roll`"
+            next_player = game.player_names[game.turn]
+            next_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
+            text += f"➡️ **{next_color} {next_player}'s turn** - Type `/roll`"
         else:
-            text += "Roll again!\n\n️ Type `/roll` again"
+            text += "Roll again!\n\n➡️ Type `/roll` again"
         
-        img = draw_board(game)
-        await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
+        await send_board(game, text)
     elif len(moves) == 1 and dice != 6:
         game.move(game.turn, moves[0])
-        text = f"🎲 **{player_name} rolled {dice}**\n✅ Moved Token {moves[0]+1}\n\n"
+        text = f" **{player_color} {player_name} rolled {dice}**\n✅ Moved Token {moves[0]+1}\n\n"
+        
         if game.winner:
-            winner = "Red" if game.winner == 0 else "Green"
-            text += f"🏆 **{winner.upper()} WINS!** 🎉"
+            winner_name = game.player_names[game.winner]
+            winner_color = "🔴 Red" if game.winner == 0 else "🟢 Green"
+            text += f"🏆 **{winner_color} {winner_name} WINS!** 🎉"
+            del games[chat_id]
         elif dice != 6:
             game.turn = 1 - game.turn
-            next_player = "Red" if game.turn == 0 else "Green"
-            text += f"️ **{next_player}'s turn** - Type `/roll`"
+            next_player = game.player_names[game.turn]
+            next_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
+            text += f"➡️ **{next_color} {next_player}'s turn** - Type `/roll`"
         else:
             text += "🎲 Roll again! Type `/roll`"
         
-        img = draw_board(game)
-        await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
+        await send_board(game, text)
     else:
         game.waiting_token = True
+        valid_tokens = ", ".join(str(m+1) for m in moves)
         text = (
-            f"🎲 **{player_name} rolled {dice}**\n"
-            f"✅ Valid tokens: {', '.join(str(m+1) for m in moves)}\n\n"
+            f"🎲 **{player_color} {player_name} rolled {dice}**\n"
+            f"✅ Valid tokens: {valid_tokens}\n\n"
             f"➡️ **Type token number (1-4) to move!**"
         )
-        img = draw_board(game)
-        await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
+        await send_board(game, text)
 
-@app.on_message(filters.regex(r'^[1-4]$'))
+@app.on_message(filters.regex(r'^[1-4]$') & filters.text)
 async def token_input(client: Client, message: Message):
     """Handle token selection"""
     chat_id = message.chat.id
     
-    game = None
-    for g in games.values():
-        if g.chat_id == chat_id and g.winner is None:
-            game = g
-            break
+    if chat_id not in games:
+        return
     
-    if not game or not game.waiting_token:
+    game = games[chat_id]
+    
+    if not game.waiting_token:
         return
     
     if message.from_user.id != game.players[game.turn]:
@@ -321,47 +322,84 @@ async def token_input(client: Client, message: Message):
     moves = game.valid_moves(game.turn)
     
     if token_idx not in moves:
-        return await message.reply(f"❌ Invalid token! Valid: {', '.join(str(m+1) for m in moves)}")
+        valid = ", ".join(str(m+1) for m in moves)
+        return await message.reply(f"❌ Invalid token! Valid: {valid}")
     
     game.move(game.turn, token_idx)
-    player_name = "Red" if game.turn == 0 else "Green"
+    player_name = game.player_names[game.turn]
+    player_color = "🔴 Red" if game.turn == 0 else " Green"
     
-    text = f"✅ **Token {token_idx+1} moved!**\n\n"
+    text = f"✅ **{player_color} {player_name} moved Token {token_idx+1}!**\n\n"
     
     if game.winner:
-        winner = "Red" if game.winner == 0 else "Green"
-        text += f"🏆 **{winner.upper()} WINS!** 🎉"
+        winner_name = game.player_names[game.winner]
+        winner_color = "🔴 Red" if game.winner == 0 else "🟢 Green"
+        text += f"🏆 **{winner_color} {winner_name} WINS!** 🎉"
+        del games[chat_id]
     elif game.dice != 6:
         game.turn = 1 - game.turn
         game.waiting_token = False
-        next_player = "Red" if game.turn == 0 else "Green"
-        text += f"➡️ **{next_player}'s turn** - Type `/roll`"
+        next_player = game.player_names[game.turn]
+        next_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
+        text += f"➡️ **{next_color} {next_player}'s turn** - Type `/roll`"
     else:
         game.waiting_token = False
-        text += " Roll again! Type `/roll`"
+        text += "🎲 Roll again! Type `/roll`"
     
-    img = draw_board(game)
-    await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
+    await send_board(game, text)
+
+@app.on_message(filters.command("resetludo"))
+async def reset_ludo(client: Client, message: Message):
+    """Reset current game"""
+    chat_id = message.chat.id
+    if chat_id in games:
+        del games[chat_id]
+        await message.reply("✅ Game reset! Use /newludo to start fresh.")
+    else:
+        await message.reply("❌ No active game to reset.")
+
+@app.on_message(filters.command("ludostats"))
+async def ludo_stats(client: Client, message: Message):
+    """Show current game status"""
+    chat_id = message.chat.id
+    if chat_id not in games:
+        return await message.reply("❌ No active game!")
+    
+    game = games[chat_id]
+    red_name = game.player_names.get(0, "Unknown")
+    green_name = game.player_names.get(1, "Waiting...")
+    current = game.player_names[game.turn]
+    
+    text = (
+        f"🎮 **Game Status**\n\n"
+        f"🔴 Red: {red_name}\n"
+        f"🟢 Green: {green_name}\n\n"
+        f"🎲 **Current turn:** {current}\n"
+        f"🎯 **Dice:** {game.dice if game.dice > 0 else 'Not rolled yet'}"
+    )
+    
+    await message.reply(text, parse_mode=ParseMode.MARKDOWN)
 
 @app.on_message(filters.command("start"))
 async def cmd_help(client: Client, message: Message):
     """Help command"""
-    bot = await app.get_me()
     text = (
-        f"🎮 **Ludo Bot - How to Play**\n\n"
-        f"**Inline Mode:**\n"
-        f"Type `@{bot.username} game` to create a game\n\n"
-        f"**Commands:**\n"
-        f"`/roll` - Roll the dice\n"
-        f"`1-4` - Select token to move\n\n"
-        f"**Rules:**\n"
-        f"- Need 6 to move token out of base\n"
-        f"- Capture opponent by landing on them\n"
-        f"- Safe spots: Stars on board\n"
-        f"- First to get all tokens home wins!"
+        " **Ludo Bot - How to Play**\n\n"
+        "**Commands:**\n"
+        "`/newludo` - Create new game (you become Red)\n"
+        "`/joinludo` - Join as Green\n"
+        "`/roll` - Roll dice on your turn\n"
+        "`1-4` - Select token to move\n"
+        "`/ludostats` - Check game status\n"
+        "`/resetludo` - Reset current game\n\n"
+        "**Rules:**\n"
+        "- Need 6 to move token out of base\n"
+        "- Capture opponent by landing on them\n"
+        "- Safe spots: Stars on board\n"
+        "- First to get all tokens home wins!"
     )
     await message.reply(text, parse_mode=ParseMode.MARKDOWN)
 
 if __name__ == "__main__":
-    logger.info("🎮 Ludo Bot Started - Inline Mode Enabled")
+    logger.info("🎮 Ludo Bot Started - Command Based Mode")
     app.run()
