@@ -69,41 +69,78 @@ class SudokuGame:
         self.started_at = datetime.now()
     
     def generate_puzzle(self) -> bool:
-        """Generate unique Sudoku puzzle using AI"""
-        try:
-            difficulty_map = {
-                'easy': 35,    # Number of filled cells
-                'medium': 28,
-                'hard': 22,
-                'expert': 17
-            }
+        """Generate Sudoku puzzle programmatically (No OpenAI needed)"""
+        import random
+        
+        # Generate complete solved grid
+        self.solution = self._generate_complete_grid()
+        
+        # Create puzzle by removing numbers
+        self.puzzle = [row[:] for row in self.solution]  # Copy solution
+        
+        # Difficulty-based holes to create
+        holes = {
+            'easy': 35,
+            'medium': 45,
+            'hard': 55,
+            'expert': 64
+        }.get(self.difficulty, 45)
+        
+        # Remove numbers randomly
+        positions = [(i, j) for i in range(9) for j in range(9)]
+        random.shuffle(positions)
+        
+        for i, j in positions[:holes]:
+            self.puzzle[i][j] = 0
+        
+        self.initial_puzzle = [row[:] for row in self.puzzle]
+        
+        logger.info(f"Generated {self.difficulty} puzzle programmatically")
+        return True
+    
+    def _generate_complete_grid(self) -> list:
+        """Generate a complete valid Sudoku grid"""
+        import random
+        
+        # Base pattern
+        base = [
+            [1, 2, 3, 4, 5, 6, 7, 8, 9],
+            [4, 5, 6, 7, 8, 9, 1, 2, 3],
+            [7, 8, 9, 1, 2, 3, 4, 5, 6],
+            [2, 3, 1, 5, 6, 4, 8, 9, 7],
+            [5, 6, 4, 8, 9, 7, 2, 3, 1],
+            [8, 9, 7, 2, 3, 1, 5, 6, 4],
+            [3, 1, 2, 6, 4, 5, 9, 7, 8],
+            [6, 4, 5, 9, 7, 8, 3, 1, 2],
+            [9, 7, 8, 3, 1, 2, 6, 4, 5]
+        ]
+        
+        # Shuffle rows within bands
+        grid = [row[:] for row in base]
+        
+        # Random swaps
+        for _ in range(10):
+            # Swap two rows in same band
+            band = random.randint(0, 2)
+            row1 = band * 3 + random.randint(0, 2)
+            row2 = band * 3 + random.randint(0, 2)
+            grid[row1], grid[row2] = grid[row2], grid[row1]
             
-            response = client.chat.completions.create(
-                model=Config.OPENAI_MODEL,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": f"Generate a {self.difficulty} Sudoku puzzle with {difficulty_map.get(self.difficulty, 28)} clues. Return ONLY valid JSON: {{'puzzle': [[5,3,0,0,7,0,0,0,0], ... 9x9 grid], 'solution': [[complete solved 9x9 grid]]}}. Use 0 for empty cells."
-                    }
-                ],
-                temperature=1.0,
-                max_tokens=1500
-            )
-            
-            data = json.loads(response.choices[0].message.content)
-            self.puzzle = data['puzzle']
-            self.solution = data['solution']
-            self.initial_puzzle = copy.deepcopy(self.puzzle)
-            
-            logger.info(f"Generated {self.difficulty} puzzle for user {self.user_id}")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error generating puzzle: {e}")
-            self.puzzle = self._get_fallback_puzzle()
-            self.solution = self._get_fallback_solution()
-            self.initial_puzzle = copy.deepcopy(self.puzzle)
-            return True
+            # Swap two columns in same stack
+            stack = random.randint(0, 2)
+            col1 = stack * 3 + random.randint(0, 2)
+            col2 = stack * 3 + random.randint(0, 2)
+            for i in range(9):
+                grid[i][col1], grid[i][col2] = grid[i][col2], grid[i][col1]
+        
+        # Shuffle numbers (1-9 mapping)
+        nums = list(range(1, 10))
+        random.shuffle(nums)
+        for i in range(9):
+            for j in range(9):
+                grid[i][j] = nums[grid[i][j] - 1]
+        
+        return grid
     
     def _get_fallback_puzzle(self) -> list:
         """Fallback puzzle if AI fails"""
