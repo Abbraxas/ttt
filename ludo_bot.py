@@ -126,18 +126,22 @@ def draw_board(g: LudoGame) -> io.BytesIO:
         d.line([(i*cell, 0), (i*cell, 600)], fill='#ddd')
         d.line([(0, i*cell), (600, i*cell)], fill='#ddd')
     
-    d.rectangle([0, 0, 6*cell, 6*cell], fill='#ffb3b3', outline='#f00', width=3)
-    d.rectangle([9*cell, 9*cell, 15*cell, 15*cell], fill='#b3ffb3', outline='#0a0', width=3)
+    # Red base - Dark red with thick border
+    d.rectangle([0, 0, 6*cell, 6*cell], fill='#ff6b6b', outline='#c0392b', width=4)
+    # Green base - Dark green with thick border  
+    d.rectangle([9*cell, 9*cell, 15*cell, 15*cell], fill='#51cf66', outline='#2d8a4e', width=4)
     
+    # Path cells with better borders
     for r, c in PATH:
-        d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#fff', outline='#ccc')
+        d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#f8f9fa', outline='#adb5bd', width=1)
     
+    # Home stretches - vibrant colors
     for r, c in HOME_RED:
-        d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#f99')
+        d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#ff8787', outline='#fa5252')
     for r, c in HOME_GREEN:
-        d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#9f9')
+        d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#69db7c', outline='#40c057')
     
-    d.rectangle([6*cell, 6*cell, 9*cell, 9*cell], fill='#ff9', outline='#fc0', width=3)
+    d.rectangle([6*cell, 6*cell, 9*cell, 9*cell], fill='#ffd43b', outline='#f59f00', width=4)
     
     for p in [0, 1]:
         color = '#f00' if p == 0 else '#0a0'
@@ -166,16 +170,15 @@ def draw_board(g: LudoGame) -> io.BytesIO:
     return buf
 
 async def send_board(game: LudoGame, caption: str, msg_obj=None):
-    """Send or update game board"""
     img = draw_board(game)
     
     try:
         if msg_obj and hasattr(msg_obj, 'edit_message_media'):
             await msg_obj.edit_message_media(
-                InputMediaPhoto(media=img, caption=caption, parse_mode=ParseMode.MARKDOWN)
+                InputMediaPhoto(media=img, caption=caption)
             )
         else:
-            msg = await app.send_photo(game.chat_id, photo=img, caption=caption, parse_mode=ParseMode.MARKDOWN)
+            msg = await app.send_photo(game.chat_id, photo=img, caption=caption)
             game.message_id = msg.id
     except Exception as e:
         logger.error(f"Send error: {e}")
@@ -194,12 +197,12 @@ async def new_ludo(client: Client, message: Message):
     games[chat_id] = game
     
     text = (
-        f"🎮 **NEW LUDO GAME CREATED!**\n\n"
-        f"🔴 **Red (Player 1):** {message.from_user.mention}\n"
-        f"🟢 **Green (Player 2):** Waiting for someone to join...\n\n"
-        f"📝 **How to join:** Type `/joinludo`\n"
-        f"🎲 **How to play:** Type `/roll` on your turn\n"
-        f"🔢 **Move token:** Type 1, 2, 3, or 4"
+        f"🎮 NEW LUDO GAME CREATED! \n\n"
+        f"🔴  Red (Player 1):  {message.from_user.mention}\n"
+        f"🟢  Green (Player 2):  Waiting for someone to join...\n\n"
+        f"📝  How to join:  Type `/joinludo`\n"
+        f"🎲  How to play:  Type `/roll` on your turn\n"
+        f"🔢  Move token:  Type 1, 2, 3, or 4"
     )
     
     await message.reply(text, parse_mode=ParseMode.MARKDOWN)
@@ -224,10 +227,10 @@ async def join_ludo(client: Client, message: Message):
     game.player_names[1] = message.from_user.mention
     
     text = (
-        f"✅ **{message.from_user.mention} joined as GREEN!**\n\n"
+        f"✅  {message.from_user.mention} joined as GREEN! \n\n"
         f" Red: {game.player_names[0]}\n"
         f"🟢 Green: {game.player_names[1]}\n\n"
-        f"🎲 **Red's turn!** Type /roll to begin."
+        f"🎲  Red's turn!  Type /roll to begin."
     )
     
     await message.reply(text, parse_mode=ParseMode.MARKDOWN)
@@ -263,31 +266,31 @@ async def roll_dice(client: Client, message: Message):
     player_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
     
     if not moves:
-        text = f"🎲 **{player_color} {player_name} rolled {dice}**\n❌ No valid moves! "
+        text = f"🎲  {player_color} {player_name} rolled {dice} \n❌ No valid moves! "
         if dice != 6:
             text += "Turn skipped.\n\n"
             game.turn = 1 - game.turn
             next_player = game.player_names[game.turn]
             next_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
-            text += f"➡️ **{next_color} {next_player}'s turn** - Type `/roll`"
+            text += f"➡️  {next_color} {next_player}'s turn  - Type `/roll`"
         else:
             text += "Roll again!\n\n➡️ Type `/roll` again"
         
         await send_board(game, text)
     elif len(moves) == 1 and dice != 6:
         game.move(game.turn, moves[0])
-        text = f" **{player_color} {player_name} rolled {dice}**\n✅ Moved Token {moves[0]+1}\n\n"
+        text = f"  {player_color} {player_name} rolled {dice} \n✅ Moved Token {moves[0]+1}\n\n"
         
         if game.winner:
             winner_name = game.player_names[game.winner]
             winner_color = "🔴 Red" if game.winner == 0 else "🟢 Green"
-            text += f"🏆 **{winner_color} {winner_name} WINS!** 🎉"
+            text += f"🏆  {winner_color} {winner_name} WINS!  🎉"
             del games[chat_id]
         elif dice != 6:
             game.turn = 1 - game.turn
             next_player = game.player_names[game.turn]
             next_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
-            text += f"➡️ **{next_color} {next_player}'s turn** - Type `/roll`"
+            text += f"➡️  {next_color} {next_player}'s turn  - Type `/roll`"
         else:
             text += "🎲 Roll again! Type `/roll`"
         
@@ -296,9 +299,9 @@ async def roll_dice(client: Client, message: Message):
         game.waiting_token = True
         valid_tokens = ", ".join(str(m+1) for m in moves)
         text = (
-            f"🎲 **{player_color} {player_name} rolled {dice}**\n"
+            f"🎲  {player_color} {player_name} rolled {dice} \n"
             f"✅ Valid tokens: {valid_tokens}\n\n"
-            f"➡️ **Type token number (1-4) to move!**"
+            f"➡️  Type token number (1-4) to move! "
         )
         await send_board(game, text)
 
@@ -329,19 +332,19 @@ async def token_input(client: Client, message: Message):
     player_name = game.player_names[game.turn]
     player_color = "🔴 Red" if game.turn == 0 else " Green"
     
-    text = f"✅ **{player_color} {player_name} moved Token {token_idx+1}!**\n\n"
+    text = f"✅  {player_color} {player_name} moved Token {token_idx+1}! \n\n"
     
     if game.winner:
         winner_name = game.player_names[game.winner]
         winner_color = "🔴 Red" if game.winner == 0 else "🟢 Green"
-        text += f"🏆 **{winner_color} {winner_name} WINS!** 🎉"
+        text += f"🏆  {winner_color} {winner_name} WINS!  🎉"
         del games[chat_id]
     elif game.dice != 6:
         game.turn = 1 - game.turn
         game.waiting_token = False
         next_player = game.player_names[game.turn]
         next_color = "🔴 Red" if game.turn == 0 else "🟢 Green"
-        text += f"➡️ **{next_color} {next_player}'s turn** - Type `/roll`"
+        text += f"➡️  {next_color} {next_player}'s turn  - Type `/roll`"
     else:
         game.waiting_token = False
         text += "🎲 Roll again! Type `/roll`"
@@ -371,11 +374,11 @@ async def ludo_stats(client: Client, message: Message):
     current = game.player_names[game.turn]
     
     text = (
-        f"🎮 **Game Status**\n\n"
+        f"🎮  Game Status \n\n"
         f"🔴 Red: {red_name}\n"
         f"🟢 Green: {green_name}\n\n"
-        f"🎲 **Current turn:** {current}\n"
-        f"🎯 **Dice:** {game.dice if game.dice > 0 else 'Not rolled yet'}"
+        f"🎲  Current turn:  {current}\n"
+        f"🎯  Dice:  {game.dice if game.dice > 0 else 'Not rolled yet'}"
     )
     
     await message.reply(text, parse_mode=ParseMode.MARKDOWN)
@@ -384,15 +387,15 @@ async def ludo_stats(client: Client, message: Message):
 async def cmd_help(client: Client, message: Message):
     """Help command"""
     text = (
-        " **Ludo Bot - How to Play**\n\n"
-        "**Commands:**\n"
+        "  Ludo Bot - How to Play \n\n"
+        " Commands: \n"
         "`/newludo` - Create new game (you become Red)\n"
         "`/joinludo` - Join as Green\n"
         "`/roll` - Roll dice on your turn\n"
         "`1-4` - Select token to move\n"
         "`/ludostats` - Check game status\n"
         "`/resetludo` - Reset current game\n\n"
-        "**Rules:**\n"
+        " Rules: \n"
         "- Need 6 to move token out of base\n"
         "- Capture opponent by landing on them\n"
         "- Safe spots: Stars on board\n"
