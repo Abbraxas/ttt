@@ -227,7 +227,7 @@ async def join_ludo(client: Client, message: Message):
         f"✅ **{message.from_user.mention} joined as GREEN!**\n\n"
         f" Red: {game.player_names[0]}\n"
         f"🟢 Green: {game.player_names[1]}\n\n"
-        f"🎲 **Red's turn!** Type `/roll` to begin."
+        f"🎲 **Red's turn!** Type /roll to begin."
     )
     
     await message.reply(text, parse_mode=ParseMode.MARKDOWN)
