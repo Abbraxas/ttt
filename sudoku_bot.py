@@ -12,6 +12,7 @@ import logging
 import copy
 from datetime import datetime
 from typing import Dict, Optional, Tuple
+from pyrogram.enums import ButtonStyle
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -168,10 +169,10 @@ class SudokuImageGenerator:
                 
                 if num == 0:
                     # Empty cell - RED circle
-                    btn = InlineKeyboardButton("🔴", callback_data=cell_id)
+                    btn = InlineKeyboardButton("🔴", callback_data=cell_id, style=ButtonStyle.DANGER)
                 else:
                     # Filled cell - GREEN with number
-                    btn = InlineKeyboardButton(f"✅{num}", callback_data=cell_id)
+                    btn = InlineKeyboardButton(f"✅{num}", callback_data=cell_id, style=ButtonStyle.SUCCESS)
                 
                 row_buttons.append(btn)
             
