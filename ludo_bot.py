@@ -123,128 +123,240 @@ class LudoGame:
         if all(t == 58 for t in self.tokens[player]):
             self.winner = player
 
-def draw_real_ludo_board(g: LudoGame) -> io.BytesIO:
-    """Draw REAL LUDO board - CORRECT POSITIONS"""
+#!/usr/bin/env python3
+"""
+Axiom Ludo Bot - CORRECT BOARD POSITIONS
+"""
+
+import os
+import random
+import logging
+import io
+from typing import Dict, List
+
+from pyrogram import Client, filters
+from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, InputMediaPhoto
+from pyrogram.enums import ParseMode
+from PIL import Image, ImageDraw, ImageFont
+from dotenv import load_dotenv
+
+load_dotenv()
+
+logging.basicConfig(format='%(asctime)s - %(levelname)s - %(message)s', level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+try:
+    API_ID = int(os.getenv("API_ID", 0))
+    API_HASH = os.getenv("API_HASH", "")
+    BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+except:
+    exit(1)
+
+app = Client("ludo_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
+
+try:
+    FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
+    FONT_SMALL = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16)
+except:
+    FONT = ImageFont.load_default()
+    FONT_SMALL = ImageFont.load_default()
+
+games: Dict[int, dict] = {}
+
+# Standard Ludo path coordinates (clockwise)
+PATH = [
+    # Red path from bottom-left (6,1) to (6,5), then up
+    (6,1),(6,2),(6,3),(6,4),(6,5),
+    (5,6),(4,6),(3,6),(2,6),(1,6),(0,6),
+    (0,7),(0,8),
+    # Top to right
+    (1,8),(2,8),(3,8),(4,8),(5,8),
+    (6,9),(6,10),(6,11),(6,12),(6,13),(6,14),
+    (7,14),(8,14),
+    # Right to bottom
+    (8,13),(8,12),(8,11),(8,10),(8,9),
+    (9,8),(10,8),(11,8),(12,8),(13,8),(14,8),
+    (14,7),(14,6),
+    # Bottom to left
+    (13,6),(12,6),(11,6),(10,6),(9,6),
+    (8,5),(8,4),(8,3),(8,2),(8,1),(8,0),
+    (7,0),(6,0)
+]
+
+HOME_RED = [(7,1),(7,2),(7,3),(7,4),(7,5),(7,6)]
+HOME_GREEN = [(1,8),(2,8),(3,8),(4,8),(5,8),(6,8)]
+HOME_YELLOW = [(6,1),(6,2),(6,3),(6,4),(6,5),(6,6)]
+HOME_BLUE = [(8,6),(8,7),(8,8),(8,9),(8,10),(8,11)]
+
+BASE_RED = [(10,1),(10,4),(13,1),(13,4)]  # Bottom-Left
+BASE_GREEN = [(1,10),(1,13),(4,10),(4,13)]  # Top-Right
+BASE_YELLOW = [(1,1),(1,4),(4,1),(4,4)]  # Top-Left
+BASE_BLUE = [(10,10),(10,13),(13,10),(13,13)]  # Bottom-Right
+
+SAFE = {0, 8, 13, 21, 26, 34, 39, 47}
+
+class LudoGame:
+    def __init__(self, chat_id: int, board_msg_id: int):
+        self.chat_id = chat_id
+        self.board_msg_id = board_msg_id
+        self.players = {}
+        self.player_names = {}
+        self.turn = 0  # 0=Red, 1=Green
+        self.dice = 0
+        self.winner = None
+        self.tokens = {0: [-1]*4, 1: [-1]*4}
+        self.waiting_token = False
+    
+    def roll(self) -> int:
+        self.dice = random.randint(1, 6)
+        return self.dice
+    
+    def valid_moves(self, player: int) -> List[int]:
+        moves = []
+        for i in range(4):
+            pos = self.tokens[player][i]
+            if pos == 58: continue
+            if pos == -1:
+                if self.dice == 6: moves.append(i)
+            else:
+                start = 0 if player == 0 else 26
+                prog = (pos - start) % 52 if pos < 52 else 52 + (pos - 52)
+                if prog + self.dice <= 57: moves.append(i)
+        return moves
+    
+    def move(self, player: int, token: int):
+        pos = self.tokens[player][token]
+        if pos == -1:
+            self.tokens[player][token] = 0 if player == 0 else 26
+        else:
+            new_pos = pos + self.dice
+            if player == 0:
+                if new_pos <= 51:
+                    self.tokens[player][token] = new_pos
+                    if new_pos not in SAFE and new_pos < 52:
+                        for i in range(4):
+                            if self.tokens[1][i] == new_pos:
+                                self.tokens[1][i] = -1
+                else:
+                    self.tokens[player][token] = 52 + (new_pos - 52)
+            else:
+                if pos < 52:
+                    if new_pos > 51:
+                        self.tokens[player][token] = 52 + (new_pos - 52)
+                    else:
+                        self.tokens[player][token] = new_pos
+                        if new_pos not in SAFE:
+                            for i in range(4):
+                                if self.tokens[0][i] == new_pos:
+                                    self.tokens[0][i] = -1
+                else:
+                    if new_pos <= 57:
+                        self.tokens[player][token] = new_pos
+        
+        if all(t == 58 for t in self.tokens[player]):
+            self.winner = player
+
+def draw_ludo_board(g: LudoGame) -> io.BytesIO:
+    """Draw CORRECT Ludo board like standard chart"""
     size = 600
     cell = size // 15
     img = Image.new('RGB', (size, size), '#fff')
     d = ImageDraw.Draw(img)
     
-    # Draw white grid background
+    # Draw grid
     for i in range(16):
         for j in range(16):
-            d.rectangle([j*cell, i*cell, (j+1)*cell, (i+1)*cell], fill='#fff', outline='#ddd')
-    
-    # RED BASE - BOTTOM LEFT (Rows 9-14, Cols 0-5)
-    d.rectangle([0, 9*cell, 6*cell, 15*cell], fill='#ff0000', outline='#cc0000', width=3)
-    # Red dice dots (white circles)
-    d.ellipse([1*cell+15, 10*cell+15, 2*cell-15, 11*cell-15], fill='#fff')
-    d.ellipse([4*cell+15, 10*cell+15, 5*cell-15, 11*cell-15], fill='#fff')
-    d.ellipse([1*cell+15, 13*cell+15, 2*cell-15, 14*cell-15], fill='#fff')
-    d.ellipse([4*cell+15, 13*cell+15, 5*cell-15, 14*cell-15], fill='#fff')
-    
-    # GREEN BASE - TOP RIGHT (Rows 0-5, Cols 9-14)
-    d.rectangle([9*cell, 0, 15*cell, 6*cell], fill='#00ff00', outline='#00cc00', width=3)
-    # Green dice dots (white circles)
-    d.ellipse([10*cell+15, 1*cell+15, 11*cell-15, 2*cell-15], fill='#fff')
-    d.ellipse([13*cell+15, 1*cell+15, 14*cell-15, 2*cell-15], fill='#fff')
-    d.ellipse([10*cell+15, 4*cell+15, 11*cell-15, 5*cell-15], fill='#fff')
-    d.ellipse([13*cell+15, 4*cell+15, 14*cell-15, 5*cell-15], fill='#fff')
+            d.rectangle([j*cell, i*cell, (j+1)*cell, (i+1)*cell], fill='#fff', outline='#ccc')
     
     # YELLOW BASE - TOP LEFT (Rows 0-5, Cols 0-5)
     d.rectangle([0, 0, 6*cell, 6*cell], fill='#ffff00', outline='#cccc00', width=3)
-    # Yellow dice dots (black circles)
-    d.ellipse([1*cell+15, 1*cell+15, 2*cell-15, 2*cell-15], fill='#000')
-    d.ellipse([4*cell+15, 1*cell+15, 5*cell-15, 2*cell-15], fill='#000')
-    d.ellipse([1*cell+15, 4*cell+15, 2*cell-15, 5*cell-15], fill='#000')
-    d.ellipse([4*cell+15, 4*cell+15, 5*cell-15, 5*cell-15], fill='#000')
+    # Yellow dice dots (black)
+    for dy, dx in [(1,1), (1,4), (4,1), (4,4)]:
+        d.ellipse([dx*cell+cell//2-10, dy*cell+cell//2-10, 
+                   dx*cell+cell//2+10, dy*cell+cell//2+10], fill='#000')
+    
+    # GREEN BASE - TOP RIGHT (Rows 0-5, Cols 9-14)
+    d.rectangle([9*cell, 0, 15*cell, 6*cell], fill='#00ff00', outline='#00cc00', width=3)
+    # Green dice dots (white)
+    for dy, dx in [(1,10), (1,13), (4,10), (4,13)]:
+        d.ellipse([dx*cell+cell//2-10, dy*cell+cell//2-10,
+                   dx*cell+cell//2+10, dy*cell+cell//2+10], fill='#fff')
+    
+    # RED BASE - BOTTOM LEFT (Rows 9-14, Cols 0-5)
+    d.rectangle([0, 9*cell, 6*cell, 15*cell], fill='#ff0000', outline='#cc0000', width=3)
+    # Red dice dots (white)
+    for dy, dx in [(10,1), (10,4), (13,1), (13,4)]:
+        d.ellipse([dx*cell+cell//2-10, dy*cell+cell//2-10,
+                   dx*cell+cell//2+10, dy*cell+cell//2+10], fill='#fff')
     
     # BLUE BASE - BOTTOM RIGHT (Rows 9-14, Cols 9-14)
     d.rectangle([9*cell, 9*cell, 15*cell, 15*cell], fill='#0000ff', outline='#0000cc', width=3)
-    # Blue dice dots (white circles)
-    d.ellipse([10*cell+15, 10*cell+15, 11*cell-15, 11*cell-15], fill='#fff')
-    d.ellipse([13*cell+15, 10*cell+15, 14*cell-15, 11*cell-15], fill='#fff')
-    d.ellipse([10*cell+15, 13*cell+15, 11*cell-15, 14*cell-15], fill='#fff')
-    d.ellipse([13*cell+15, 13*cell+15, 14*cell-15, 14*cell-15], fill='#fff')
+    # Blue dice dots (white)
+    for dy, dx in [(10,10), (10,13), (13,10), (13,13)]:
+        d.ellipse([dx*cell+cell//2-10, dy*cell+cell//2-10,
+                   dx*cell+cell//2+10, dy*cell+cell//2+10], fill='#fff')
     
-    # RED HOME STRETCH - From Red base to center (Row 8, Cols 1-5)
-    for c in range(1, 6):
-        d.rectangle([c*cell+2, 8*cell+2, (c+1)*cell-2, 9*cell-2], fill='#ff9999', outline='#ff6666')
+    # RED HOME STRETCH - Row 7, Cols 1-6 (from Red base to center)
+    for c in range(1, 7):
+        d.rectangle([c*cell+2, 7*cell+2, (c+1)*cell-2, 8*cell-2], fill='#ff9999', outline='#ff6666')
     
-    # GREEN HOME STRETCH - From Green base to center (Col 8, Rows 1-5)
-    for r in range(1, 6):
-        d.rectangle([8*cell+2, r*cell+2, 9*cell-2, (r+1)*cell-2], fill='#99ff99', outline='#66ff66')
+    # GREEN HOME STRETCH - Col 7, Rows 1-6 (from Green base to center)
+    for r in range(1, 7):
+        d.rectangle([7*cell+2, r*cell+2, 8*cell-2, (r+1)*cell-2], fill='#99ff99', outline='#66ff66')
     
-    # YELLOW HOME STRETCH - From Yellow base to center (Row 6, Cols 1-5)
+    # YELLOW HOME STRETCH - Row 6, Cols 1-5 (from Yellow to center)
     for c in range(1, 6):
         d.rectangle([c*cell+2, 6*cell+2, (c+1)*cell-2, 7*cell-2], fill='#ffff99', outline='#ffff66')
     
-    # BLUE HOME STRETCH - From Blue base to center (Col 6, Rows 9-13)
+    # BLUE HOME STRETCH - Col 8, Rows 9-13 (from Blue to center)
     for r in range(9, 14):
-        d.rectangle([6*cell+2, r*cell+2, 7*cell-2, (r+1)*cell-2], fill='#9999ff', outline='#6666ff')
+        d.rectangle([8*cell+2, r*cell+2, 9*cell-2, (r+1)*cell-2], fill='#9999ff', outline='#6666ff')
     
-    # PATH CELLS with colors and stars
-    # Red path (from Red base clockwise)
-    red_path = [
-        (8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5),  # Red start area
-        (7, 6), (6, 6), (5, 6), (4, 6), (3, 6), (2, 6), (1, 6), (0, 6), (0, 7), (0, 8),  # Up and right
-        (1, 8), (2, 8), (3, 8), (4, 8), (5, 8), (6, 9), (6, 10), (6, 11), (6, 12), (6, 13), (6, 14), (7, 14), (8, 14),  # Right and down
-        (8, 13), (8, 12), (8, 11), (8, 10), (8, 9), (9, 8), (10, 8), (11, 8), (12, 8), (13, 8), (14, 8), (14, 7), (14, 6),  # Down and left
-        (13, 6), (12, 6), (11, 6), (10, 6), (9, 6), (8, 5), (8, 4), (8, 3), (8, 2), (8, 1), (8, 0)  # Left back to start
-    ]
-    
-    # Green path (from Green base clockwise) - starts at index 26
-    green_path = red_path[26:] + red_path[:26]
-    
-    # Draw all path cells
-    for idx, (r, c) in enumerate(red_path):
-        if idx in [0, 8, 13, 21, 26, 34, 39, 47]:  # Star positions
+    # PATH CELLS
+    for idx, (r, c) in enumerate(PATH):
+        if idx in SAFE:
+            # Star positions - white with star symbol
             d.rectangle([c*cell+2, r*cell+2, (c+1)*cell-2, (r+1)*cell-2], fill='#fff', outline='#000', width=2)
-            # Draw star symbol
             cx, cy = c*cell + cell//2, r*cell + cell//2
-            d.polygon([(cx, cy-6), (cx+2, cy-2), (cx+6, cy), (cx+2, cy+2), 
-                      (cx, cy+6), (cx-2, cy+2), (cx-6, cy), (cx-2, cy-2)], fill='gold', outline='#000')
+            # Draw star
+            d.polygon([(cx, cy-5), (cx+2, cy-2), (cx+5, cy), (cx+2, cy+2),
+                      (cx, cy+5), (cx-2, cy+2), (cx-5, cy), (cx-2, cy-2)], fill='gold')
         elif idx < 26:
+            # Red path (first half)
             d.rectangle([c*cell+2, r*cell+2, (c+1)*cell-2, (r+1)*cell-2], fill='#ffcccc', outline='#ff9999')
         else:
+            # Green path (second half)
             d.rectangle([c*cell+2, r*cell+2, (c+1)*cell-2, (r+1)*cell-2], fill='#ccffcc', outline='#99ff99')
     
-    # CENTER - Four colored triangles
+    # CENTER - Four triangles
     d.polygon([(6*cell, 6*cell), (9*cell, 6*cell), (7.5*cell, 7.5*cell)], fill='#ffff99')  # Yellow
     d.polygon([(6*cell, 9*cell), (9*cell, 9*cell), (7.5*cell, 7.5*cell)], fill='#99ff99')  # Green
     d.polygon([(6*cell, 6*cell), (6*cell, 9*cell), (7.5*cell, 7.5*cell)], fill='#ff9999')  # Red
     d.polygon([(9*cell, 6*cell), (9*cell, 9*cell), (7.5*cell, 7.5*cell)], fill='#9999ff')  # Blue
     
     # Draw TOKENS
-    for p in [0, 1]:
-        color = '#ff0000' if p == 0 else '#00ff00'  # Red or Green
-        outline = '#fff'
+    for p in [0, 1]:  # 0=Red, 1=Green
+        color = '#ff0000' if p == 0 else '#00ff00'
         for i, pos in enumerate(g.tokens[p]):
             if pos == 58: continue
             if pos == -1:
                 # In base
-                if p == 0:  # Red base (bottom-left)
-                    coords = [(1,10), (1,13), (4,10), (4,13)]
-                else:  # Green base (top-right)
-                    coords = [(10,1), (10,4), (13,1), (13,4)]
-                y, x = coords[i]
+                y, x = BASE_RED[i] if p == 0 else BASE_GREEN[i]
             elif pos >= 52:
                 # In home stretch
                 idx = pos - 52
-                if p == 0:  # Red home stretch
-                    coords = [(8,1), (8,2), (8,3), (8,4), (8,5), (8,6)]
-                else:  # Green home stretch
-                    coords = [(1,8), (2,8), (3,8), (4,8), (5,8), (6,8)]
-                y, x = coords[idx]
+                if p == 0:
+                    coords = [(7,1), (7,2), (7,3), (7,4), (7,5), (7,6)]
+                else:
+                    coords = [(1,7), (2,7), (3,7), (4,7), (5,7), (6,7)]
+                y, x = coords[idx] if idx < len(coords) else (7, 1)
             else:
                 # On path
-                if p == 0:  # Red path
-                    y, x = red_path[pos] if pos < len(red_path) else (8, 0)
-                else:  # Green path
-                    y, x = green_path[pos-26] if pos >= 26 else green_path[pos]
+                y, x = PATH[pos]
             
-            cx, cy = x * cell + cell//2, y * cell + cell//2
-            d.ellipse([cx-18, cy-18, cx+18, cy+18], fill=color, outline=outline, width=3)
+            cx = x * cell + cell//2
+            cy = y * cell + cell//2
+            d.ellipse([cx-18, cy-18, cx+18, cy+18], fill=color, outline='#fff', width=3)
             d.text((cx-6, cy-10), str(i+1), fill='#fff', font=FONT_SMALL)
     
     # Turn indicator
