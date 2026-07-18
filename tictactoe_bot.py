@@ -412,7 +412,7 @@ async def other_callbacks(client: Client, query: CallbackQuery):
         p2_wins = game.player2['wins']
         
         stats_text = (
-            f"📊 <b>𝐆‌ᴧϻє 𝐒‌ᴛᴧᴛɪsᴛɪᴄs</b>\n\n"
+            f"📊 𝐆‌ᴧϻє 𝐒‌ᴛᴧᴛɪsᴛɪᴄs\n\n"
             f"{game.player1['name']}: {p1_wins} ᴡɪηs\n"
             f"⭕ {game.player2['name']}: {p2_wins} ᴡɪηs\n\n"
             f"🎮 𝐂‌υꝛꝛєηᴛ ɢᴧϻє: {'Over' if game.game_over else 'Active'}"
