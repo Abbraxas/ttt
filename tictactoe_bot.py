@@ -117,11 +117,11 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
             
             # Determine button text
             if cell_value == 'X':
-                button_text = ""
+                button_text = " "
             elif cell_value == 'O':
                 button_text = "⭕"
             else:
-                button_text = "·"  # Empty cell dot
+                button_text = " "  # Empty cell dot
             
             # ALL buttons GREEN by default
             button_style = ButtonStyle.SUCCESS
@@ -150,13 +150,13 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
         else:
             status_text = "Waiting for Player 2 to join..."
     
-    keyboard.append([InlineKeyboardButton(status_text, callback_data="status_info")])
+    keyboard.append([InlineKeyboardButton(status_text, callback_data="status_info", style=ButtonStyle.DANGER)])
     
     # Add control buttons - FIXED: Show even when game is over
     if game.player2['id']:
         keyboard.append([
-            InlineKeyboardButton("🔄 New Game", callback_data="new_game"),
-            InlineKeyboardButton("📊 Stats", callback_data="view_stats")
+            InlineKeyboardButton("🔄 New Game", callback_data="new_game", style=ButtonStyle.PRIMARY),
+            InlineKeyboardButton("📊 Stats", callback_data="view_stats", style=ButtonStyle.PRIMARY)
         ])
     
     return InlineKeyboardMarkup(keyboard)
@@ -188,7 +188,7 @@ def get_game_caption(game: TicTacToeGame) -> str:
     else:
         current_player = game.get_current_player()
         if current_player['name']:
-            caption += f"⏳ <b>{current_player['name']}'s Turn</b>\n"
+            caption += f"Tap /join to join the as second player.\n⏳ <b>{current_player['name']}'s Turn</b>\n"
             caption += "Tap a green button to select & play!"
         else:
             caption += "<b>Type /join to play!</b>"
