@@ -484,6 +484,20 @@ async def solve_cmd(client: Client, message: Message) -> None:
     await message.reply_text("📋 *SOLUTION REVEALED*", parse_mode=ParseMode.MARKDOWN)
     await send_game_image(message, game, is_callback=False)
 
+# sudoku_bot.py mein kahin bhi ye add kar temporary test ke liye:
+@app.on_message(filters.command("testgrid"))
+async def test_grid(client: Client, message: Message):
+    keyboard = []
+    for i in range(9):
+        row = []
+        for j in range(9):
+            row.append(InlineKeyboardButton(f"{i}{j}", callback_data=f"test{i}{j}"))
+        keyboard.append(row)
+        print(f"Row {i}: {len(row)} buttons")  # Debug print
+    
+    print(f"Total rows: {len(keyboard)}")
+    await message.reply_text("Test grid sent. Check logs.", reply_markup=InlineKeyboardMarkup(keyboard))
+    
 # ==============================================================================
 # 7. CALLBACK QUERY HANDLER (BUTTON INTERACTIONS)
 # ==============================================================================
