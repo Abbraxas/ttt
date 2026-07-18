@@ -199,7 +199,7 @@ class SudokuGame:
             for j in range(9):
                 num = self.puzzle[i][j]
                 if num == 0:
-                    row_str += "_ "
+                    row_str += ". "  # <-- YAHAN CHANGE KIYA: '_' ki jagah '.'
                 else:
                     row_str += f"{num} "
                 if (j + 1) % 3 == 0 and j < 8:
@@ -208,7 +208,7 @@ class SudokuGame:
             display += row_str + "\n"
             if (i + 1) % 3 == 0 and i < 8:
                 display += "├───────┼───────┼───────┤\n"
-        display += "└───────────────"
+        display += "└───────────────┘"
         return display
 
 
@@ -221,7 +221,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "🧩 Welcome to the ultimate Sudoku experience!\n\n"
         "*How to Play:*\n"
         "1. Start a game with /new\n"
-        "2. Tap any empty cell (_)\n"
+        "2. Tap any empty cell [__]\n"
         "3. Select a number (1-9)\n"
         "4. Complete the grid!\n\n"
         "*Commands:*\n"
