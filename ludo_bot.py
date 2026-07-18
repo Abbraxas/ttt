@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """
-Axiom Ludo Bot - INLINE MODE + GROUP CHAT
-Real players, dice roll in chat, UNO-style turns
+Axiom Ludo Bot - INLINE MODE FIXED
+Uses Article result instead of Photo (no URL needed)
 """
 
 import os
 import random
 import logging
 import io
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from pyrogram import Client, filters
 from pyrogram.types import (
-    Message, InlineKeyboardButton, InlineKeyboardMarkup, 
-    CallbackQuery, InputMediaPhoto, InlineQuery, InlineQueryResultPhoto
+    Message, InlineKeyboardButton, InlineKeyboardMarkup,
+    CallbackQuery, InlineQuery, InlineQueryResultArticle,
+    InputTextMessageContent
 )
 from pyrogram.enums import ParseMode
 from PIL import Image, ImageDraw, ImageFont
-import redis
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -34,13 +34,12 @@ except:
 
 app = Client("ludo_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
-# Load font
 try:
     FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 24)
 except:
     FONT = ImageFont.load_default()
 
-games: Dict[str, dict] = {}  # game_id -> game_data
+games: Dict[str, dict] = {}
 
 # LUDO PATH (52 steps clockwise)
 PATH = []
@@ -62,13 +61,12 @@ SAFE = {0, 8, 13, 21, 26, 34, 39, 47}
 class LudoGame:
     def __init__(self, game_id: str):
         self.id = game_id
-        self.players = {}  # 0: user_id, 1: user_id
-        self.turn = 0  # 0 = Red, 1 = Green
+        self.players = {}
+        self.turn = 0
         self.dice = 0
         self.waiting_token = False
         self.winner = None
         self.tokens = {0: [-1]*4, 1: [-1]*4}
-        self.message_id = None
         self.chat_id = None
     
     def roll(self) -> int:
@@ -125,29 +123,23 @@ def draw_board(g: LudoGame) -> io.BytesIO:
     d = ImageDraw.Draw(img)
     cell = 600 // 15
     
-    # Grid
     for i in range(16):
         d.line([(i*cell, 0), (i*cell, 600)], fill='#ddd')
         d.line([(0, i*cell), (600, i*cell)], fill='#ddd')
     
-    # Bases
     d.rectangle([0, 0, 6*cell, 6*cell], fill='#ffb3b3', outline='#f00', width=3)
     d.rectangle([9*cell, 9*cell, 15*cell, 15*cell], fill='#b3ffb3', outline='#0a0', width=3)
     
-    # Paths
     for r, c in PATH:
         d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#fff', outline='#ccc')
     
-    # Homes
     for r, c in HOME_RED:
         d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#f99')
     for r, c in HOME_GREEN:
         d.rectangle([c*cell+1, r*cell+1, (c+1)*cell-1, (r+1)*cell-1], fill='#9f9')
     
-    # Center
     d.rectangle([6*cell, 6*cell, 9*cell, 9*cell], fill='#ff9', outline='#fc0', width=3)
     
-    # Tokens
     for p in [0, 1]:
         color = '#f00' if p == 0 else '#0a0'
         for i, pos in enumerate(g.tokens[p]):
@@ -164,11 +156,10 @@ def draw_board(g: LudoGame) -> io.BytesIO:
             d.ellipse([cx-18, cy-18, cx+18, cy+18], fill=color, outline='#000', width=2)
             d.text((cx-5, cy-10), str(i+1), fill='#fff', font=FONT)
     
-    # Turn indicator
     turn = "RED TURN" if g.turn == 0 else "GREEN TURN"
     d.text((10, 10), turn, fill='#f00' if g.turn == 0 else '#0a0', font=FONT)
     if g.dice > 0:
-        d.text(400, 10, f"DICE: {g.dice}", fill='#000', font=FONT)
+        d.text((400, 10), f"DICE: {g.dice}", fill='#000', font=FONT)
     
     buf = io.BytesIO()
     img.save(buf, 'PNG')
@@ -177,39 +168,36 @@ def draw_board(g: LudoGame) -> io.BytesIO:
 
 @app.on_inline_query()
 async def inline_query(client: Client, query: InlineQuery):
-    """Handle inline query - Create new game"""
+    """Inline query - Create new game"""
     game_id = f"ludo_{query.from_user.id}_{random.randint(1000,9999)}"
     game = LudoGame(game_id)
     game.players[0] = query.from_user.id
     games[game_id] = game
     
     text = (
-        f"🎮 **NEW LUDO GAME**\n"
-        f"Game ID: `{game_id}`\n\n"
-        f"🔴 **Red (Player 1):** {query.from_user.mention}\n"
-        f"🟢 **Green (Player 2):** Waiting...\n\n"
-        f"**How to play:**\n"
-        f"1. Share this in a group\n"
+        f"🎮 NEW LUDO GAME\n"
+        f"Game ID: {game_id}\n\n"
+        f"🔴 Red (P1): {query.from_user.mention}\n"
+        f"🟢 Green (P2): Waiting...\n\n"
+        f"How to play:\n"
+        f"1. Share in a group\n"
         f"2. Second player clicks Join\n"
-        f"3. Type `/roll` to roll dice\n"
-        f"4. Type token number (1-4) to move"
+        f"3. Type /roll to roll dice\n"
+        f"4. Type 1-4 to move token"
     )
     
-    img = draw_board(game)
-    
-    button = InlineKeyboardMarkup([[
-        InlineKeyboardButton("🟢 Join as Green", callback_data=f"join_{game_id}")
-    ]])
-    
     results = [
-        InlineQueryResultPhoto(
+        InlineQueryResultArticle(
             id=game_id,
-            photo_url="attachment://ludo.png",
-            thumb_url="attachment://ludo.png",
-            title="Start Ludo Game",
-            description="Click to create new Ludo game",
-            caption=text,
-            reply_markup=button
+            title="🎮 Start New Ludo Game",
+            description="Click to create a Ludo game",
+            input_message_content=InputTextMessageContent(
+                message_text=text,
+                parse_mode=ParseMode.MARKDOWN
+            ),
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🟢 Join as Green", callback_data=f"join_{game_id}")
+            ]])
         )
     ]
     
@@ -229,22 +217,25 @@ async def join_game(client: Client, query: CallbackQuery):
     game.players[1] = query.from_user.id
     game.chat_id = query.message.chat.id
     
+    img = draw_board(game)
+    
     text = (
         f"🎮 **LUDO GAME STARTED!**\n"
-        f"🔴 Red: {await client.get_users(game.players[0])}\n"
+        f"🔴 Red: {query.message.from_user.mention}\n"
         f"🟢 Green: {query.from_user.mention}\n\n"
         f"🎲 **Red's turn!** Type `/roll` to begin."
     )
     
     await query.message.edit_caption(caption=text, reply_markup=None)
+    # Send the board image
+    await query.message.reply_photo(photo=img, caption="🎮 Game Board")
     await query.answer("✅ Joined as Green! Red starts.")
 
 @app.on_message(filters.command("roll"))
 async def roll_command(client: Client, message: Message):
-    """Roll dice command"""
+    """Roll dice"""
     chat_id = message.chat.id
     
-    # Find active game in this chat
     game = None
     for g in games.values():
         if g.chat_id == chat_id and g.winner is None:
@@ -266,38 +257,32 @@ async def roll_command(client: Client, message: Message):
     player_name = "Red" if game.turn == 0 else "Green"
     
     if not moves:
-        text = (
-            f" **{player_name} rolled {dice}**\n"
-            f"❌ No valid moves! "
-        )
+        text = f"🎲 **{player_name} rolled {dice}**\n❌ No valid moves! "
         if dice != 6:
             text += "Turn skipped.\n\n"
             game.turn = 1 - game.turn
             next_player = "Red" if game.turn == 0 else "Green"
             text += f"➡️ **{next_player}'s turn** - Type `/roll`"
         else:
-            text += "Roll again!\n\n➡️ Type `/roll` again"
+            text += "Roll again!\n\n️ Type `/roll` again"
         
         img = draw_board(game)
-        await message.reply_photo(photo=img, caption=text)
+        await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
     elif len(moves) == 1 and dice != 6:
         game.move(game.turn, moves[0])
-        text = (
-            f"🎲 **{player_name} rolled {dice}**\n"
-            f"✅ Moved Token {moves[0]+1}\n\n"
-        )
+        text = f"🎲 **{player_name} rolled {dice}**\n✅ Moved Token {moves[0]+1}\n\n"
         if game.winner:
             winner = "Red" if game.winner == 0 else "Green"
             text += f"🏆 **{winner.upper()} WINS!** 🎉"
         elif dice != 6:
             game.turn = 1 - game.turn
             next_player = "Red" if game.turn == 0 else "Green"
-            text += f"➡️ **{next_player}'s turn** - Type `/roll`"
+            text += f"️ **{next_player}'s turn** - Type `/roll`"
         else:
             text += "🎲 Roll again! Type `/roll`"
         
         img = draw_board(game)
-        await message.reply_photo(photo=img, caption=text)
+        await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
     else:
         game.waiting_token = True
         text = (
@@ -306,11 +291,11 @@ async def roll_command(client: Client, message: Message):
             f"➡️ **Type token number (1-4) to move!**"
         )
         img = draw_board(game)
-        await message.reply_photo(photo=img, caption=text)
+        await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
 
 @app.on_message(filters.regex(r'^[1-4]$'))
 async def token_input(client: Client, message: Message):
-    """Handle token selection (1-4)"""
+    """Handle token selection"""
     chat_id = message.chat.id
     
     game = None
@@ -334,9 +319,7 @@ async def token_input(client: Client, message: Message):
     game.move(game.turn, token_idx)
     player_name = "Red" if game.turn == 0 else "Green"
     
-    text = (
-        f"✅ **Token {token_idx+1} moved!**\n\n"
-    )
+    text = f"✅ **Token {token_idx+1} moved!**\n\n"
     
     if game.winner:
         winner = "Red" if game.winner == 0 else "Green"
@@ -348,29 +331,30 @@ async def token_input(client: Client, message: Message):
         text += f"➡️ **{next_player}'s turn** - Type `/roll`"
     else:
         game.waiting_token = False
-        text += "🎲 Roll again! Type `/roll`"
+        text += " Roll again! Type `/roll`"
     
     img = draw_board(game)
-    await message.reply_photo(photo=img, caption=text)
+    await message.reply_photo(photo=img, caption=text, parse_mode=ParseMode.MARKDOWN)
 
 @app.on_message(filters.command("start"))
 async def cmd_help(client: Client, message: Message):
     """Help command"""
+    bot = await app.get_me()
     text = (
-        "🎮 **Ludo Bot - How to Play**\n\n"
-        "**Inline Mode:**\n"
-        f"Type `@{(await app.get_me()).username} game` to create a game\n\n"
-        "**Commands:**\n"
-        "`/roll` - Roll the dice\n"
-        "`1-4` - Select token to move\n\n"
-        "**Rules:**\n"
-        "- Need 6 to move token out of base\n"
-        "- Capture opponent by landing on them\n"
-        "- Safe spots: Stars on board\n"
-        "- First to get all tokens home wins!"
+        f"🎮 **Ludo Bot - How to Play**\n\n"
+        f"**Inline Mode:**\n"
+        f"Type `@{bot.username} game` to create a game\n\n"
+        f"**Commands:**\n"
+        f"`/roll` - Roll the dice\n"
+        f"`1-4` - Select token to move\n\n"
+        f"**Rules:**\n"
+        f"- Need 6 to move token out of base\n"
+        f"- Capture opponent by landing on them\n"
+        f"- Safe spots: Stars on board\n"
+        f"- First to get all tokens home wins!"
     )
     await message.reply(text, parse_mode=ParseMode.MARKDOWN)
 
 if __name__ == "__main__":
-    logger.info(" Ludo Bot Started - Inline Mode Enabled")
+    logger.info("🎮 Ludo Bot Started - Inline Mode Enabled")
     app.run()
