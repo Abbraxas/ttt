@@ -467,7 +467,7 @@ async def hint_cmd(client: Client, message: Message) -> None:
 
 
 @app.on_message(filters.command("solve"))
-async def solve_cmd(client: Client, message: Message) -> aynsc:
+async def solve_cmd(client: Client, message: Message) -> async:
     """Handles the /solve command to reveal the entire board."""
     user_id = message.from_user.id
     if user_id not in user_games:
