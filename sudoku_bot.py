@@ -1,31 +1,23 @@
 import os
-import sys
 import json
 import random
 import logging
-import copy
-import io
 from datetime import datetime
 from typing import Dict, Optional, Tuple
 
 from pyrogram import Client, filters
 from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, InputMediaPhoto
-from pyrogram.enums import ButtonStyle
+from pyrogram.enums import ButtonStyle, ParseMode
 from PIL import Image, ImageDraw, ImageFont
 import redis
 from dotenv import load_dotenv
+import io
 
-# Load environment variables
 load_dotenv()
 
-# Configure logging
-logging.basicConfig(
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    level=logging.INFO
-)
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Config
 API_ID = int(os.getenv("API_ID"))
 API_HASH = os.getenv("API_HASH")
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
@@ -33,29 +25,20 @@ REDIS_URL = os.getenv("REDIS_URL")
 MAX_HINTS = 5
 MAX_ERRORS = 10
 
-# Initialize Pyrogram Client
 app = Client("sudoku_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
-# Initialize Redis
 try:
     redis_client = redis.from_url(REDIS_URL)
     redis_client.ping()
     logger.info("✅ Connected to Redis")
 except:
     redis_client = None
-    logger.warning("⚠️ Redis not available, using in-memory storage")
+    logger.warning("⚠️ Redis not available")
 
-# Game storage
-user_games: Dict[int, 'SudokuGame'] = {}
-
-
-def get_random_style():
-    """Returns random button style for variety"""
-    return random.choice([ButtonStyle.SUCCESS, ButtonStyle.DANGER, ButtonStyle.PRIMARY])
+user_games: Dict[int, dict] = {}
 
 
 class SudokuImageGenerator:
-    """Generate beautiful Sudoku puzzle images"""
     def __init__(self):
         self.cell_size = 45
         self.grid_size = 9
@@ -125,8 +108,10 @@ class SudokuImageGenerator:
 
 
 class SudokuGame:
-    def __init__(self, user_id: int, difficulty: str = 'medium'):
+    def __init__(self, user_id: int, starter_id: int, starter_name: str, difficulty: str = 'medium'):
         self.user_id = user_id
+        self.starter_id = starter_id
+        self.starter_name = starter_name
         self.difficulty = difficulty
         self.puzzle = []
         self.solution = []
@@ -135,11 +120,10 @@ class SudokuGame:
         self.hints_used = 0
         self.errors = 0
         self.completed = False
-        self.started_at = datetime.now()
         self.filled_cells = {}
         self.image_gen = SudokuImageGenerator()
     
-    def generate_puzzle(self) -> bool:
+    def generate_puzzle(self):
         self.solution = self._generate_complete_grid()
         self.puzzle = [row[:] for row in self.solution]
         
@@ -151,7 +135,6 @@ class SudokuGame:
             self.puzzle[i][j] = 0
         
         self.initial_puzzle = [row[:] for row in self.puzzle]
-        return True
     
     def _generate_complete_grid(self) -> list:
         base = [
@@ -180,18 +163,18 @@ class SudokuGame:
     
     def fill_cell(self, row: int, col: int, num: int) -> Tuple[bool, str]:
         if self.puzzle[row][col] != 0:
-            return False, "Cell already filled!"
+            return False, "Already filled!"
         if self.solution[row][col] != num:
             self.errors += 1
-            return False, "Wrong! Try again."
+            return False, "Wrong!"
         
         self.puzzle[row][col] = num
         self.filled_cells[(row, col)] = num
         
         if self.is_complete():
             self.completed = True
-            return True, "🎉 PUZZLE COMPLETED!"
-        return True, "✅ Correct!"
+            return True, "🎉 COMPLETED!"
+        return True, "✅"
     
     def is_complete(self) -> bool:
         for i in range(9):
@@ -200,7 +183,7 @@ class SudokuGame:
                     return False
         return True
     
-    def get_hint(self) -> Tuple[Optional[Tuple], str]:
+    def get_hint(self):
         empty_cells = [(i, j) for i in range(9) for j in range(9) if self.puzzle[i][j] == 0]
         if not empty_cells:
             return None, "No empty cells!"
@@ -210,20 +193,13 @@ class SudokuGame:
         self.puzzle[row][col] = correct_num
         self.filled_cells[(row, col)] = correct_num
         self.hints_used += 1
-        return (row, col, correct_num), f"💡 Hint: ({row+1},{col+1}) = {correct_num}"
-    
-    def calculate_score(self) -> int:
-        base_score = 1000
-        hint_penalty = self.hints_used * 50
-        error_penalty = self.errors * 20
-        multiplier = {'easy': 1, 'medium': 2, 'hard': 3, 'expert': 4}.get(self.difficulty, 1)
-        return max(0, (base_score - hint_penalty - error_penalty) * multiplier)
+        return (row, col, correct_num), f"Hint: ({row+1},{col+1}) = {correct_num}"
 
 
 def create_button_grid(game: SudokuGame) -> list:
-    """Create Pyrogram inline keyboard with ButtonStyle"""
     keyboard = []
     
+    # 9x9 grid - NO separators between rows
     for i in range(9):
         row_buttons = []
         for j in range(9):
@@ -234,86 +210,53 @@ def create_button_grid(game: SudokuGame) -> list:
             cell_id = f"c{i}{j}"
             
             if num == 0:
-                # Empty cell -> RED (DANGER)
-                btn = InlineKeyboardButton("", callback_data=cell_id, style=ButtonStyle.DANGER)
+                btn = InlineKeyboardButton("🔴", callback_data=cell_id, style=ButtonStyle.DANGER)
             else:
-                # Filled cell -> GREEN (SUCCESS)
                 btn = InlineKeyboardButton(f"{num}", callback_data=cell_id, style=ButtonStyle.SUCCESS)
             
             row_buttons.append(btn)
         keyboard.append(row_buttons)
-        
-        if (i + 1) % 3 == 0 and i < 8:
-            keyboard.append([InlineKeyboardButton("━━━━━━┼━━━", callback_data=f"sep{i}")])
     
-    keyboard.append([InlineKeyboardButton("──────", callback_data="sep_num")])
+    # ONE separator line
+    keyboard.append([InlineKeyboardButton("─────────────", callback_data="sep_main")])
     
-    number_row = []
-    for num in range(1, 10):
-        # Numbers -> BLUE (PRIMARY)
-        number_row.append(InlineKeyboardButton(f" {num} ", callback_data=f"n{num}", style=ButtonStyle.PRIMARY))
+    # Number buttons 1-9 (Blue)
+    number_row = [InlineKeyboardButton(f"{num}", callback_data=f"n{num}", style=ButtonStyle.PRIMARY) for num in range(1, 10)]
     keyboard.append(number_row)
     
+    # Hint and New Game
     keyboard.append([
-        InlineKeyboardButton("💡 Hint", callback_data="hint", style=get_random_style()),
-        InlineKeyboardButton("🔄 New Game", callback_data="newgame", style=get_random_style())
+        InlineKeyboardButton("💡 Hint", callback_data="hint", style=ButtonStyle.SUCCESS),
+        InlineKeyboardButton(" New", callback_data="newgame", style=ButtonStyle.DANGER)
     ])
     
     return keyboard
 
 
 async def send_game_image(message_or_query, game: SudokuGame, is_callback: bool = False):
-    """Send or edit Sudoku image with styled buttons"""
     img_bytes = game.image_gen.create_sudoku_image(puzzle=game.initial_puzzle, filled_cells=game.filled_cells)
     keyboard = create_button_grid(game)
     reply_markup = InlineKeyboardMarkup(keyboard)
     
-    difficulty_emoji = {'easy': '🟢', 'medium': '🟡', 'hard': '', 'expert': '🔴'}.get(game.difficulty, '🟡')
+    # SHORT caption
     caption = (
-        f"{difficulty_emoji} *SUDOKU - {game.difficulty.title()}*\n"
-        f"━━━━━━━━━━━━━━━━\n\n"
-        f"💡 *Hints Left:* {MAX_HINTS - game.hints_used}\n"
-        f"❌ *Errors:* {game.errors}/{MAX_ERRORS}\n\n"
-        f"🎮 *How to Play:*\n"
-        f"1. Tap 🔴 to select empty cell\n"
-        f"2. Tap number (1-9) to fill\n"
-        f"3. ✅ Green = Filled correctly\n\n"
-        f"💡 Use /hint if stuck!"
+        f"🎮 *Sudoku* ({game.difficulty.title()})\n"
+        f"👤 Player: {game.starter_name}\n"
+        f"💡 {MAX_HINTS - game.hints_used} | ❌ {game.errors}/{MAX_ERRORS}"
     )
     
     if is_callback:
         await message_or_query.edit_message_media(
-            media=InputMediaPhoto(media=img_bytes, caption=caption, parse_mode="ParseMode.MARKDOWN"),
+            media=InputMediaPhoto(media=img_bytes, caption=caption, parse_mode=ParseMode.MARKDOWN),
             reply_markup=reply_markup
         )
     else:
-        await message_or_query.reply_photo(photo=img_bytes, caption=caption, reply_markup=reply_markup, parse_mode="ParseMode.MARKDOWN")
+        await message_or_query.reply_photo(photo=img_bytes, caption=caption, reply_markup=reply_markup, parse_mode=ParseMode.MARKDOWN)
 
 
 @app.on_message(filters.command("start"))
 async def start_cmd(client: Client, message: Message):
-    welcome_text = (
-        "🎮 *SUDOKU MASTER BOT*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n\n"
-        "🧩 *Welcome to the ultimate Sudoku experience!*\n\n"
-        "*🎯 How to Play:*\n"
-        "1️⃣ Start a game with /new\n"
-        "2️⃣ Tap any 🔴 (empty) cell\n"
-        "3️⃣ Select a number (1-9)\n"
-        "4️⃣ Complete the grid!\n\n"
-        "*📝 Commands:*\n"
-        "/new - Start new game (medium)\n"
-        "/easy - Easy puzzle\n"
-        "/medium - Medium puzzle\n"
-        "/hard - Hard puzzle\n"
-        "/expert - Expert puzzle\n"
-        "/hint - Get a hint\n"
-        "/solve - Show solution\n"
-        "/stats - Your statistics\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "🧠 *Ready to challenge your brain?*"
-    )
-    await message.reply_text(welcome_text, parse_mode="ParseMode.MARKDOWN")
+    await message.reply_text("🎮 Sudoku Bot\n/new - Start game\n/easy /medium /hard /expert", parse_mode=ParseMode.MARKDOWN)
 
 
 @app.on_message(filters.command(["new", "easy", "medium", "hard", "expert"]))
@@ -322,20 +265,22 @@ async def new_game_cmd(client: Client, message: Message):
     difficulty = 'medium' if cmd == 'new' else cmd
     
     user_id = message.from_user.id
-    game = SudokuGame(user_id, difficulty)
+    starter_name = message.from_user.mention
+    
+    game = SudokuGame(user_id, user_id, starter_name, difficulty)
     game.generate_puzzle()
-    user_games[user_id] = game
+    user_games[user_id] = {'game': game, 'starter_id': user_id}
     
     if redis_client:
         try:
             redis_client.setex(f"game:{user_id}", 3600, json.dumps({
+                'starter_id': user_id, 'starter_name': starter_name,
                 'puzzle': game.puzzle, 'solution': game.solution,
-                'initial': game.initial_puzzle, 'difficulty': difficulty,
-                'hints': game.hints_used, 'errors': game.errors,
-                'filled_cells': {f"{k[0]},{k[1]}": v for k, v in game.filled_cells.items()}
+                'difficulty': difficulty, 'hints': game.hints_used,
+                'errors': game.errors, 'filled_cells': {f"{k[0]},{k[1]}": v for k, v in game.filled_cells.items()}
             }))
         except Exception as e:
-            logger.error(f"Redis save error: {e}")
+            logger.error(f"Redis error: {e}")
     
     await send_game_image(message, game, is_callback=False)
 
@@ -344,54 +289,47 @@ async def new_game_cmd(client: Client, message: Message):
 async def hint_cmd(client: Client, message: Message):
     user_id = message.from_user.id
     if user_id not in user_games:
-        return await message.reply_text("❌ No active game!")
+        return await message.reply_text("❌ No game!")
     
-    game = user_games[user_id]
+    if user_games[user_id]['starter_id'] != user_id:
+        return await message.reply_text(" Not your game!")
+    
+    game = user_games[user_id]['game']
     if game.hints_used >= MAX_HINTS:
-        return await message.reply_text("⛔ No hints remaining!")
+        return await message.reply_text("⛔ No hints!")
     
     _, msg = game.get_hint()
     await message.reply_text(msg)
     await send_game_image(message, game, is_callback=False)
 
 
-@app.on_message(filters.command("solve"))
-async def solve_cmd(client: Client, message: Message):
-    user_id = message.from_user.id
-    if user_id not in user_games:
-        return await message.reply_text("❌ No active game!")
-    
-    game = user_games[user_id]
-    for i in range(9):
-        for j in range(9):
-            game.filled_cells[(i, j)] = game.solution[i][j]
-    
-    await message.reply_text("📋 *SOLUTION:* All cells filled!", parse_mode="ParseMode.MARKDOWN")
-    await send_game_image(message, game, is_callback=False)
-
-
-# ================= CALLBACKS =================
-
 @app.on_callback_query(filters.regex(r"^(c\d{2}|n\d|hint|newgame|sep)"))
 async def button_callback(client: Client, query: CallbackQuery):
     user_id = query.from_user.id
-    if user_id not in user_games:
-        return await query.answer("No active game! Use /new", show_alert=True)
     
-    game = user_games[user_id]
+    if user_id not in user_games:
+        return await query.answer("❌ No active game!", show_alert=True)
+    
+    game_data = user_games[user_id]
+    
+    # Only game starter can play
+    if game_data['starter_id'] != user_id:
+        return await query.answer("❌ This is not your game!", show_alert=True)
+    
+    game = game_data['game']
     data = query.data
     
     if data.startswith("c") and len(data) == 3:
         row, col = int(data[1]), int(data[2])
         if game.initial_puzzle[row][col] != 0:
-            return await query.answer("🔒 This cell is fixed!", show_alert=True)
+            return await query.answer("🔒 Fixed cell!", show_alert=True)
         
         game.selected_cell = (row, col)
-        await query.answer(f"Selected: Row {row+1}, Col {col+1}\nNow tap a number!")
+        await query.answer(f"Selected: ({row+1},{col+1})\nTap a number!")
         
     elif data.startswith("n"):
         if game.selected_cell is None:
-            return await query.answer("⚠️ First select a 🔴 cell!", show_alert=True)
+            return await query.answer("⚠️ First tap 🔴 cell!", show_alert=True)
         
         num = int(data[1])
         row, col = game.selected_cell
@@ -402,40 +340,30 @@ async def button_callback(client: Client, query: CallbackQuery):
             game.selected_cell = None
             
             if game.completed:
-                score = game.calculate_score()
-                await query.message.reply_text(
-                    f"🏆 *CONGRATULATIONS!*\n\n"
-                    f"✅ *Puzzle Solved!*\n"
-                    f"📊 Difficulty: {game.difficulty.title()}\n"
-                    f"💡 Hints used: {game.hints_used}\n"
-                    f"❌ Errors: {game.errors}\n"
-                    f"⭐ Score: {score}\n\n"
-                    f"Play again: /new",
-                    parse_mode="ParseMode.MARKDOWN"
-                )
+                await query.message.reply_text(f" *Solved!* Score: {game.calculate_score()}", parse_mode=ParseMode.MARKDOWN)
+            
             await send_game_image(query.message, game, is_callback=True)
         else:
             await query.answer(f"❌ {msg}", show_alert=True)
             
     elif data == "hint":
         if game.hints_used >= MAX_HINTS:
-            return await query.answer("⛔ No hints left!", show_alert=True)
+            return await query.answer("⛔ No hints!", show_alert=True)
         _, msg = game.get_hint()
         await query.answer(msg)
         await send_game_image(query.message, game, is_callback=True)
         
     elif data == "newgame":
-        await query.answer("Starting new game... Use /new")
+        await query.answer("Use /new to start")
         
     elif data.startswith("sep"):
         await query.answer()
 
 
-# ================= MAIN =================
 if __name__ == "__main__":
     if not BOT_TOKEN:
-        logger.error("❌ TELEGRAM_BOT_TOKEN not found in .env!")
-        sys.exit(1)
+        logger.error("❌ BOT_TOKEN not found!")
+        exit(1)
     
-    logger.info("🤖 Pyrogram Sudoku Bot starting...")
+    logger.info("🤖 Sudoku Bot starting...")
     app.run()
