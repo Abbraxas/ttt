@@ -216,7 +216,13 @@ async def join_game(client: Client, query: CallbackQuery):
         return await query.answer("Game already full!", show_alert=True)
     
     game.players[1] = query.from_user.id
-    game.chat_id = query.message.chat.id
+    # Check if message is in a group/channel
+    if query.message.chat:
+        game.chat_id = query.message.chat.id
+    else:
+        # If in private chat, use user's id as chat_id
+        game.chat_id = query.from_user.id
+        await query.answer("⚠️ Please share this game in a group to play with friends!", show_alert=False)
     
     img = draw_board(game)
     
@@ -244,7 +250,7 @@ async def roll_command(client: Client, message: Message):
             break
     
     if not game:
-        return await message.reply("❌ No active game found!")
+        return await message.reply("❌ No active game found! Make sure you shared the game in this group.")
     
     if message.from_user.id != game.players[game.turn]:
         return await message.reply(f"⛔ Not your turn! {['Red', 'Green'][game.turn]}'s turn.")
