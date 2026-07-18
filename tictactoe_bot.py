@@ -117,7 +117,7 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
             
             # Determine button text
             if cell_value == 'X':
-                button_text = " "
+                button_text = "❌"
             elif cell_value == 'O':
                 button_text = "⭕"
             else:
