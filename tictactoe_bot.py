@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-"""
-Axiom Tic-Tac-Toe Bot - FULL FEATURED VERSION
-Green buttons, Red selection, Player mentions, Multi-game support
-"""
-
 import os
 import logging
 import time
@@ -62,7 +56,7 @@ class TicTacToeGame:
     def make_move(self, position: int, symbol: str) -> Tuple[bool, str]:
         """Make a move and return (success, message)"""
         if not self.is_valid_move(position):
-            return False, "❌ Cell already filled!"
+            return False, "Cell already filled!"
         
         self.board[position] = symbol
         self.moves_count += 1
@@ -76,17 +70,19 @@ class TicTacToeGame:
                 self.player1['wins'] += 1
             else:
                 self.player2['wins'] += 1
-            return True, f"🏆 {winner_name} WINS!"
+            return True, f"{winner_name} WINS!"
         
         # Check for draw
         if self.moves_count == 9:
             self.game_over = True
-            return True, "🤝 Game Draw!"
+            # IMPORTANT: Switch turn even on draw for fair play
+            self.current_turn = 'O' if symbol == 'X' else 'X'
+            return True, "Game Draw!"
         
         # Switch turn
         self.current_turn = 'O' if symbol == 'X' else 'X'
         self.selected_cell = None
-        return True, "✅ Move successful!"
+        return True, "Move successful!"
     
     def check_winner(self, symbol: str) -> bool:
         """Check if the given symbol has won"""
@@ -121,7 +117,7 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
             
             # Determine button text
             if cell_value == 'X':
-                button_text = "❌"
+                button_text = ""
             elif cell_value == 'O':
                 button_text = "⭕"
             else:
@@ -143,21 +139,21 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
     if game.game_over:
         if game.winner:
             winner_name = game.player1['name'] if game.winner == 'X' else game.player2['name']
-            status_text = f"🏆 {winner_name} Wins!"
+            status_text = f"{winner_name} Wins!"
         else:
-            status_text = "🤝 Game Draw!"
+            status_text = "Game Draw!"
     else:
         current_player = game.get_current_player()
         if current_player['name']:
             symbol_emoji = "❌" if current_player['symbol'] == 'X' else ""
-            status_text = f"⏳ {current_player['name']}'s Turn {symbol_emoji}"
+            status_text = f"{current_player['name']}'s Turn {symbol_emoji}"
         else:
-            status_text = "⏳ Waiting for Player 2 to join..."
+            status_text = "Waiting for Player 2 to join..."
     
     keyboard.append([InlineKeyboardButton(status_text, callback_data="status_info")])
     
-    # Add control buttons
-    if not game.game_over and game.player2['id']:
+    # Add control buttons - FIXED: Show even when game is over
+    if game.player2['id']:
         keyboard.append([
             InlineKeyboardButton("🔄 New Game", callback_data="new_game"),
             InlineKeyboardButton("📊 Stats", callback_data="view_stats")
@@ -166,36 +162,36 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(keyboard)
 
 def get_game_caption(game: TicTacToeGame) -> str:
-    """Generate rich caption with player mentions"""
+    """Generate rich caption with player mentions using HTML tags"""
     # Create mentions
     player1_mention = f"<a href='tg://user?id={game.player1['id']}'>{game.player1['name']}</a>"
     
     if game.player2['name']:
         player2_mention = f"<a href='tg://user?id={game.player2['id']}'>{game.player2['name']}</a>"
     else:
-        player2_mention = " Waiting..."
+        player2_mention = "Waiting..."
     
-    # Build caption
+    # Build caption with HTML bold tags
     caption = (
-        f"❌ **Player 1:** {player1_mention}\n"
-        f"⭕ **Player 2:** {player2_mention}\n\n"
+        f"❌ <b>Player 1:</b> {player1_mention}\n"
+        f"⭕ <b>Player 2:</b> {player2_mention}\n\n"
     )
     
     if game.game_over:
         if game.winner:
             winner_name = game.player1['name'] if game.winner == 'X' else game.player2['name']
-            caption += f"🏆 **{winner_name} WINS!** 🎉\n\n"
-            caption += f" P1 Wins: {game.player1['wins']} | P2 Wins: {game.player2['wins']}"
+            caption += f"🏆 <b>{winner_name} WINS!</b>\n\n"
+            caption += f"P1 Wins: {game.player1['wins']} | P2 Wins: {game.player2['wins']}"
         else:
-            caption += "🤝 **Game Draw!**\n\n"
+            caption += "🤝 <b>Game Draw!</b>\n\n"
             caption += f"📊 P1 Wins: {game.player1['wins']} | P2 Wins: {game.player2['wins']}"
     else:
         current_player = game.get_current_player()
         if current_player['name']:
-            caption += f"⏳ **{current_player['name']}'s Turn**\n"
+            caption += f"⏳ <b>{current_player['name']}'s Turn</b>\n"
             caption += "Tap a green button to select & play!"
         else:
-            caption += "**Type /join to play!**"
+            caption += "<b>Type /join to play!</b>"
     
     return caption
 
@@ -240,27 +236,27 @@ async def send_game_message(chat_id: int, game: TicTacToeGame, text: str = None)
 async def start_command(client: Client, message: Message):
     """Handle /start command"""
     help_text = (
-        " **Tic-Tac-Toe Bot** ⭕\n\n"
-        "**Welcome to the ultimate Tic-Tac-Toe experience!**\n\n"
-        "**Commands:**\n"
+        "<b>Tic-Tac-Toe Bot</b>\n\n"
+        "<b>Welcome to the ultimate Tic-Tac-Toe experience!</b>\n\n"
+        "<b>Commands:</b>\n"
         "/newttt - Create a new game\n"
         "/join - Join an existing game\n"
         "/mygame - Check your active game\n"
         "/stats - View your statistics\n"
         "/help - Show this help message\n\n"
-        "**How to Play:**\n"
-        "1. Create game with `/newttt`\n"
-        "2. Your friend joins with `/join`\n"
+        "<b>How to Play:</b>\n"
+        "1. Create game with /newttt\n"
+        "2. Your friend joins with /join\n"
         "3. Tap any GREEN button to select\n"
         "4. Tap again to place your mark\n"
         "5. Get 3 in a row to win!\n\n"
-        "**Features:**\n"
+        "<b>Features:</b>\n"
         "• Multiple games in one group\n"
         "• Player mentions & stats\n"
         "• Beautiful green buttons\n"
         "• Turn-based gameplay"
     )
-    await message.reply_text(help_text, parse_mode=ParseMode.MARKDOWN)
+    await message.reply_text(help_text, parse_mode=ParseMode.HTML)
 
 @app.on_message(filters.command("newttt"))
 async def new_game_command(client: Client, message: Message):
@@ -300,8 +296,8 @@ async def join_game_command(client: Client, message: Message):
     
     if chat_id not in active_games:
         return await message.reply(
-            " No active game found!\n"
-            "Use `/newttt` to create a game.",
+            "No active game found!\n"
+            "Use /newttt to create a game.",
             parse_mode=ParseMode.MARKDOWN
         )
     
@@ -329,10 +325,10 @@ async def join_game_command(client: Client, message: Message):
     player_sessions[message.from_user.id] = chat_id
     
     await message.reply(
-        f"✅ **{message.from_user.first_name} joined as Player 2!**\n\n"
-        f"🎮 **Game Started!**\n"
+        f"✅ <b>{message.from_user.first_name} joined as Player 2!</b>\n\n"
+        f"🎮 <b>Game Started!</b>\n"
         f"❌ {game.player1['name']} goes first!",
-        parse_mode=ParseMode.MARKDOWN
+        parse_mode=ParseMode.HTML
     )
     
     # Update game board
@@ -344,19 +340,19 @@ async def cell_callback(client: Client, query: CallbackQuery):
     chat_id = query.message.chat.id
     
     if chat_id not in active_games:
-        return await query.answer("❌ Game not found!", show_alert=True)
+        return await query.answer("Game not found!", show_alert=True)
     
     game = active_games[chat_id]
     position = int(query.data.split("_")[1])
     
     # Check if game is over
     if game.game_over:
-        return await query.answer(" Game is over!", show_alert=True)
+        return await query.answer("Game is over!", show_alert=True)
     
     # Check if player 2 has joined
     if not game.player2['id']:
         return await query.answer(
-            " Waiting for Player 2 to join!\n"
+            "Waiting for Player 2 to join!\n"
             "Tell them to use /join",
             show_alert=True
         )
@@ -365,13 +361,13 @@ async def cell_callback(client: Client, query: CallbackQuery):
     current_player = game.get_current_player()
     if query.from_user.id != current_player['id']:
         return await query.answer(
-            f"⏳ It's {current_player['name']}'s turn!",
+            f"It's {current_player['name']}'s turn!",
             show_alert=True
         )
     
     # Check if cell is valid
     if not game.is_valid_move(position):
-        return await query.answer("❌ Cell already filled!", show_alert=True)
+        return await query.answer("Cell already filled!", show_alert=True)
     
     # Make the move
     success, msg = game.make_move(position, current_player['symbol'])
@@ -389,7 +385,7 @@ async def other_callbacks(client: Client, query: CallbackQuery):
     chat_id = query.message.chat.id
     
     if chat_id not in active_games:
-        return await query.answer(" Game not found!", show_alert=True)
+        return await query.answer("Game not found!", show_alert=True)
     
     game = active_games[chat_id]
     
@@ -399,18 +395,16 @@ async def other_callbacks(client: Client, query: CallbackQuery):
     elif query.data == "new_game":
         # Check if user is player
         if query.from_user.id not in [game.player1['id'], game.player2['id']]:
-            return await query.answer("⛔ Not your game!", show_alert=True)
+            return await query.answer(" Not your game!", show_alert=True)
         
-        # Reset game
+        # Reset game - FIXED: Don't swap players, just reset
         game.board = [''] * 9
-        game.current_turn = 'X'
+        game.current_turn = 'X'  # X always starts fresh game
         game.winner = None
         game.game_over = False
         game.moves_count = 0
         game.selected_cell = None
-        
-        # Swap who starts
-        game.player1, game.player2 = game.player2, game.player1
+        # Players remain the same - NO SWAP for fair play
         
         await send_game_message(chat_id, game)
         await query.answer("🔄 New Game Started!", show_alert=False)
@@ -418,13 +412,11 @@ async def other_callbacks(client: Client, query: CallbackQuery):
     elif query.data == "view_stats":
         p1_wins = game.player1['wins']
         p2_wins = game.player2['wins']
-        draws = (game.player1['wins'] + game.player2['wins']) - (p1_wins + p2_wins)
         
         stats_text = (
-            f"📊 **Game Statistics**\n\n"
-            f" {game.player1['name']}: {p1_wins} wins\n"
-            f"⭕ {game.player2['name']}: {p2_wins} wins\n"
-            f"🤝 Draws: {game.moves_count // 9}\n\n"
+            f"📊 <b>Game Statistics</b>\n\n"
+            f"{game.player1['name']}: {p1_wins} wins\n"
+            f"⭕ {game.player2['name']}: {p2_wins} wins\n\n"
             f"🎮 Current game: {'Over' if game.game_over else 'Active'}"
         )
         
@@ -438,7 +430,7 @@ async def my_game_command(client: Client, message: Message):
     if user_id not in player_sessions:
         return await message.reply(
             "❌ No active game found!\n"
-            "Use `/newttt` to start a game.",
+            "Use /newttt to start a game.",
             parse_mode=ParseMode.MARKDOWN
         )
     
@@ -448,7 +440,7 @@ async def my_game_command(client: Client, message: Message):
         del player_sessions[user_id]
         return await message.reply(
             "❌ Game session expired!\n"
-            "Start a new game with `/newttt`.",
+            "Start a new game with /newttt.",
             parse_mode=ParseMode.MARKDOWN
         )
     
@@ -473,32 +465,37 @@ async def stats_command(client: Client, message: Message):
             else:
                 total_wins += game.player2['wins']
     
-    stats_text = (
-        f"📊 **Your Statistics**\n\n"
-        f"🎮 Active Games: {total_games}\n"
-        f"🏆 Total Wins: {total_wins}\n"
-        f"🎯 Win Rate: {(total_wins/total_games*100):.1f}%\n\n"
-        f"**Keep playing to improve!**"
-    ) if total_games > 0 else "📊 No games played yet!\n\nStart with `/newttt`"
+    if total_games > 0:
+        win_rate = (total_wins/total_games*100) if total_games > 0 else 0
+        stats_text = (
+            f"📊 <b>Your Statistics</b>\n\n"
+            f"🎮 Active Games: {total_games}\n"
+            f" Total Wins: {total_wins}\n"
+            f"🎯 Win Rate: {win_rate:.1f}%\n\n"
+            f"<b>Keep playing to improve!</b>"
+        )
+    else:
+        stats_text = "📊 No games played yet!\n\nStart with /newttt"
     
-    await message.reply(stats_text, parse_mode=ParseMode.MARKDOWN)
+    await message.reply(stats_text, parse_mode=ParseMode.HTML)
 
 @app.on_message(filters.command("help"))
 async def help_command(client: Client, message: Message):
     """Show help message"""
     await message.reply_text(
-        " **Need Help?**\n\n"
-        "**Quick Start:**\n"
-        "1. `/newttt` - Create game\n"
-        "2. `/join` - Join game\n"
+        "<b>Need Help?</b>\n\n"
+        "<b>Quick Start:</b>\n"
+        "1. /newttt - Create game\n"
+        "2. /join - Join game\n"
         "3. Tap green buttons to play\n\n"
-        "**Tips:**\n"
+        "<b>Tips:</b>\n"
         "• X always goes first\n"
         "• Get 3 in a row to win\n"
         "• Block your opponent!\n\n"
-        "Use `/start` for full help."
+        "Use /start for full help.",
+        parse_mode=ParseMode.HTML
     )
 
 if __name__ == "__main__":
-    logger.info("⭕ Tic-Tac-Toe Bot Started - Full Featured")
+    logger.info("⭕ Tic-Tac-Toe Bot Started - Full Featured & Fixed")
     app.run()
