@@ -1,15 +1,6 @@
 #!/usr/bin/env python3
 """
-Axiom Sudoku Bot - Production Ready with Database & Scoring
-=====================================================
-Features:
-- 9x9 Interactive Grid with Colored Buttons
-- User Database with Points System
-- Difficulty-wise Scoring
-- Leaderboard System
-- Hint System (5% points deduction)
-- Undo Command (10% points deduction)
-- Redis Integration
+Axiom Sudoku Bot - FINAL FINAL FIXED VERSION
 """
 
 import os
@@ -19,7 +10,7 @@ import random
 import logging
 import io
 from datetime import datetime
-from typing import Dict, Optional, Tuple, Any, List
+from typing import Dict, Optional, Tuple, Any
 
 from pyrogram import Client, filters
 from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, InputMediaPhoto
@@ -49,7 +40,6 @@ except ValueError as e:
 MAX_HINTS = 5
 MAX_ERRORS = 10
 
-# SCORING SYSTEM
 SCORES = {
     'easy': 100,
     'medium': 250,
@@ -154,8 +144,7 @@ class SudokuGame:
         self.errors = 0
         self.completed = False
         self.filled_cells = {}
-        self.move_history = []  # For undo feature
-        self.hint_cost_applied = False
+        self.move_history = []
         self.image_gen = SudokuImageGenerator()
     
     def generate_puzzle(self) -> None:
@@ -204,16 +193,13 @@ class SudokuGame:
         if self.puzzle[row][col] != 0:
             return False, "Already filled!"
         
-        # Save to history for undo
         self.move_history.append((row, col, self.puzzle[row][col]))
-        
         self.puzzle[row][col] = num
         self.filled_cells[(row, col)] = num
         
-        # Check if correct
         if self.solution[row][col] != num:
             self.errors += 1
-            return True, "Filled"  # Don't tell user it's wrong
+            return True, "Filled"
         
         if self.is_complete():
             self.completed = True
@@ -251,21 +237,21 @@ class SudokuGame:
         self.filled_cells[(row, col)] = correct_num
         self.hints_used += 1
         
-        return (row, col, correct_num), f"Hint applied"
+        return (row, col, correct_num), "Hint applied"
     
     def calculate_score(self) -> int:
         base_score = SCORES.get(self.difficulty, 100)
-        hint_penalty = int(base_score * 0.05 * self.hints_used)  # 5% per hint
+        hint_penalty = int(base_score * 0.05 * self.hints_used)
         error_penalty = self.errors * 5
         
         final_score = base_score - hint_penalty - error_penalty
-        return max(10, final_score)  # Minimum 10 points
+        return max(10, final_score)
 
 
 def create_button_grid(game: SudokuGame) -> list:
     keyboard = []
     
-    # 9x9 Grid - FIXED: Ensure exactly 9 buttons per row
+    # 9x9 Grid
     for i in range(9):
         row_buttons = []
         for j in range(9):
@@ -282,23 +268,31 @@ def create_button_grid(game: SudokuGame) -> list:
             
             row_buttons.append(btn)
         
-        # Verify row has exactly 9 buttons
+        # Verify exactly 9 buttons
         if len(row_buttons) != 9:
-            logger.error(f"Row {i} has {len(row_buttons)} buttons instead of 9!")
+            logger.error(f"Row {i} has {len(row_buttons)} buttons!")
         
         keyboard.append(row_buttons)
     
     keyboard.append([InlineKeyboardButton("───────────────", callback_data="sep_main")])
     
+    # FIXED: Explicitly create 9 number buttons (1-9)
     number_row = [
-        InlineKeyboardButton(f"{num}", callback_data=f"n{num}", style=ButtonStyle.PRIMARY) 
-        for num in range(1, 10)
+        InlineKeyboardButton("1", callback_data="n1", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("2", callback_data="n2", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("3", callback_data="n3", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("4", callback_data="n4", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("5", callback_data="n5", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("6", callback_data="n6", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("7", callback_data="n7", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("8", callback_data="n8", style=ButtonStyle.PRIMARY),
+        InlineKeyboardButton("9", callback_data="n9", style=ButtonStyle.PRIMARY),
     ]
     keyboard.append(number_row)
     
     keyboard.append([
         InlineKeyboardButton("💡 Hint (-5%)", callback_data="hint", style=ButtonStyle.SUCCESS),
-        InlineKeyboardButton("️ Undo (-10%)", callback_data="undo", style=ButtonStyle.DANGER)
+        InlineKeyboardButton("↩️ Undo (-10%)", callback_data="undo", style=ButtonStyle.DANGER)
     ])
     
     keyboard.append([
@@ -308,28 +302,30 @@ def create_button_grid(game: SudokuGame) -> list:
     return keyboard
 
 
-async def send_game_image(message_or_query, game: SudokuGame, is_callback: bool = False) -> None:
+async def send_game_image(query_or_msg, game: SudokuGame, is_callback: bool = False) -> None:
+    """
+    query_or_msg: CallbackQuery if is_callback=True, else Message
+    """
     img_bytes = game.image_gen.create_sudoku_image(puzzle=game.initial_puzzle, filled_cells=game.filled_cells)
     keyboard = create_button_grid(game)
     reply_markup = InlineKeyboardMarkup(keyboard)
     
     caption = (
         f"🎮 *Sudoku* ({game.difficulty.title()})\n"
-        f" {game.starter_name}\n"
+        f"👤 {game.starter_name}\n"
         f"💡 {MAX_HINTS - game.hints_used} | ❌ {game.errors}/{MAX_ERRORS}"
     )
     
     try:
         if is_callback:
-            # FIXED: Use client.edit_message_media instead of message.edit_message_media
-            await app.edit_message_media(
-                chat_id=message_or_query.message.chat.id,
-                message_id=message_or_query.message.id,
+            # FIXED: query_or_msg is CallbackQuery, use edit_message_media directly
+            await query_or_msg.edit_message_media(
                 media=InputMediaPhoto(media=img_bytes, caption=caption, parse_mode=ParseMode.MARKDOWN),
                 reply_markup=reply_markup
             )
         else:
-            await message_or_query.reply_photo(
+            # query_or_msg is Message
+            await query_or_msg.reply_photo(
                 photo=img_bytes, 
                 caption=caption, 
                 reply_markup=reply_markup, 
@@ -340,10 +336,8 @@ async def send_game_image(message_or_query, game: SudokuGame, is_callback: bool 
 
 
 def get_user_stats(user_id: int) -> dict:
-    """Get or create user stats from Redis"""
     if not redis_client:
         return {'total_points': 0, 'games_won': 0, 'easy': 0, 'medium': 0, 'hard': 0, 'expert': 0}
-    
     try:
         stats = redis_client.hgetall(f"user_stats:{user_id}")
         if not stats:
@@ -354,16 +348,13 @@ def get_user_stats(user_id: int) -> dict:
 
 
 def update_user_stats(user_id: int, difficulty: str, points: int) -> None:
-    """Update user stats in Redis"""
     if not redis_client:
         return
-    
     try:
         stats = get_user_stats(user_id)
         stats['total_points'] += points
         stats['games_won'] += 1
         stats[difficulty] = stats.get(difficulty, 0) + 1
-        
         redis_client.hset(f"user_stats:{user_id}", mapping=stats)
     except Exception as e:
         logger.error(f"Failed to update stats: {e}")
@@ -377,7 +368,7 @@ async def start_cmd(client: Client, message: Message) -> None:
         "/new - Start medium game\n"
         "/easy /medium /hard /expert\n"
         "/stats - Your statistics\n"
-        "/check - Check someone's stats (reply)\n"
+        "/check - Check someone's stats (reply to them)\n"
         "/leaderboard - Top players\n"
         "/undo - Undo last move (-10% points)\n"
         "/hint - Get hint (-5% points)"
@@ -401,12 +392,9 @@ async def new_game_cmd(client: Client, message: Message) -> None:
     if redis_client:
         try:
             redis_data = {
-                'starter_id': user_id, 
-                'starter_name': starter_name,
-                'puzzle': game.puzzle, 
-                'solution': game.solution,
-                'difficulty': difficulty, 
-                'hints': game.hints_used,
+                'starter_id': user_id, 'starter_name': starter_name,
+                'puzzle': game.puzzle, 'solution': game.solution,
+                'difficulty': difficulty, 'hints': game.hints_used,
                 'errors': game.errors, 
                 'filled_cells': {f"{k[0]},{k[1]}": v for k, v in game.filled_cells.items()},
                 'move_history': game.move_history
@@ -422,15 +410,14 @@ async def new_game_cmd(client: Client, message: Message) -> None:
 async def stats_cmd(client: Client, message: Message) -> None:
     user_id = message.from_user.id
     stats = get_user_stats(user_id)
-    
     text = (
         f"📊 *Your Statistics*\n\n"
         f"🏆 Total Points: {stats['total_points']}\n"
         f"✅ Games Won: {stats['games_won']}\n\n"
-        f" Easy: {stats.get('easy', 0)}\n"
+        f"🟢 Easy: {stats.get('easy', 0)}\n"
         f"🟡 Medium: {stats.get('medium', 0)}\n"
         f"🟠 Hard: {stats.get('hard', 0)}\n"
-        f"🔴 Expert: {stats.get('expert', 0)}"
+        f" Expert: {stats.get('expert', 0)}"
     )
     await message.reply_text(text, parse_mode=ParseMode.MARKDOWN)
 
@@ -478,7 +465,7 @@ async def leaderboard_cmd(client: Client, message: Message) -> None:
         leaders.sort(key=lambda x: x[1], reverse=True)
         top_10 = leaders[:10]
         
-        text = " *LEADERBOARD - TOP 10*\n\n"
+        text = "🏆 *LEADERBOARD - TOP 10*\n\n"
         for i, (name, points) in enumerate(top_10, 1):
             medal = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else f"{i}."
             text += f"{medal} {name}: {points} pts\n"
@@ -493,17 +480,15 @@ async def leaderboard_cmd(client: Client, message: Message) -> None:
 async def undo_cmd(client: Client, message: Message) -> None:
     user_id = message.from_user.id
     if user_id not in user_games:
-        return await message.reply_text(" No active game!")
+        return await message.reply_text("❌ No active game!")
     
     game = user_games[user_id]['game']
-    
     if not game.move_history:
         return await message.reply_text("⛔ No moves to undo!")
     
-    # Deduct 10% of base score
     penalty = int(SCORES.get(game.difficulty, 100) * 0.10)
-    
     success, msg = game.undo_last_move()
+    
     if success:
         await message.reply_text(f"↩️ {msg}\n💰 Penalty: {penalty} points deducted")
         await send_game_image(message, game, is_callback=False)
@@ -519,23 +504,52 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
         return await query.answer("❌ No active game! Use /new", show_alert=True)
     
     game_data = user_games[user_id]
-    
     if game_data['starter_id'] != user_id:
         return await query.answer("⛔ Not your game!", show_alert=True)
     
     game = game_data['game']
     data = query.data
     
+    # Handle exact matches FIRST
+    if data == "newgame":
+        await query.answer("ℹ️ Use /new or /easy /medium /hard /expert", show_alert=True)
+        return
+        
+    elif data == "undo":
+        if not game.move_history:
+            return await query.answer("⛔ No moves to undo!", show_alert=True)
+        penalty = int(SCORES.get(game.difficulty, 100) * 0.10)
+        success, msg = game.undo_last_move()
+        if success:
+            await query.answer(f"{msg} (-{penalty} pts)")
+            await send_game_image(query, game, is_callback=True)  # FIXED: Pass query directly
+        else:
+            await query.answer(msg, show_alert=True)
+        return
+
+    elif data == "hint":
+        if game.hints_used >= MAX_HINTS:
+            return await query.answer(" Max hints reached!", show_alert=True)
+        penalty = int(SCORES.get(game.difficulty, 100) * 0.05)
+        _, msg = game.get_hint()
+        await query.answer(f"Hint applied! (-{penalty} pts)")
+        await send_game_image(query, game, is_callback=True)  # FIXED: Pass query directly
+        return
+
+    elif data.startswith("sep"):
+        await query.answer()
+        return
+
+    # Handle Cell Selection
     if data.startswith("c") and len(data) == 3:
         row, col = int(data[1]), int(data[2])
-        
         if game.initial_puzzle[row][col] != 0:
             return await query.answer("🔒 Fixed cell!", show_alert=True)
-        
         game.selected_cell = (row, col)
         await query.answer(f"Selected: ({row+1},{col+1})\nTap a number!")
         
-    elif data.startswith("n"):
+    # Handle Number Input
+    elif data.startswith("n") and len(data) == 2:
         if game.selected_cell is None:
             return await query.answer("⚠️ First tap 🔴 cell!", show_alert=True)
         
@@ -545,13 +559,12 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
         success, msg = game.fill_cell(row, col, num)
         
         if success:
-            await query.answer(msg)  # Just show "Filled", not if it's wrong
+            await query.answer(msg)
             game.selected_cell = None
             
             if game.completed:
                 score = game.calculate_score()
                 update_user_stats(user_id, game.difficulty, score)
-                
                 win_msg = (
                     f"🏆 *SOLVED!*\n\n"
                     f"📊 Difficulty: {game.difficulty.title()}\n"
@@ -562,45 +575,14 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
                 )
                 await query.message.reply_text(win_msg, parse_mode=ParseMode.MARKDOWN)
             
-            await send_game_image(query.message, game, is_callback=True)
+            await send_game_image(query, game, is_callback=True)  # FIXED: Pass query directly
         else:
-            await query.answer(f"❌ {msg}", show_alert=True)
-            
-    elif data == "hint":
-        if game.hints_used >= MAX_HINTS:
-            return await query.answer(" Max hints reached!", show_alert=True)
-        
-        # Deduct 5% of base score
-        penalty = int(SCORES.get(game.difficulty, 100) * 0.05)
-        
-        _, msg = game.get_hint()
-        await query.answer(f"Hint applied! -{penalty} points")
-        await send_game_image(query.message, game, is_callback=True)
-        
-    elif data == "undo":
-        if not game.move_history:
-            return await query.answer("⛔ No moves to undo!", show_alert=True)
-        
-        penalty = int(SCORES.get(game.difficulty, 100) * 0.10)
-        success, msg = game.undo_last_move()
-        
-        if success:
-            await query.answer(f"{msg} -{penalty} points")
-            await send_game_image(query.message, game, is_callback=True)
-        else:
-            await query.answer(msg, show_alert=True)
-        
-    elif data == "newgame":
-        await query.answer("Use /new or /easy /medium /hard /expert", show_alert=True)
-        
-    elif data.startswith("sep"):
-        await query.answer()
+            await query.answer(f" {msg}", show_alert=True)
 
 
 if __name__ == "__main__":
     logger.info(" Axiom Sudoku Bot starting...")
     logger.info(f"📦 Redis: {'Connected' if redis_client else 'In-Memory'}")
-    
     try:
         app.run()
     except KeyboardInterrupt:
