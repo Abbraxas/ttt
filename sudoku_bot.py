@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Axiom Sudoku Bot - FINAL PRODUCTION READY
-Features 3x3 Numpad for perfect Telegram rendering
+Axiom Sudoku Bot - TEXT INPUT METHOD
+User taps cell, then types number (1-9)
 """
 
 import os
@@ -250,9 +250,9 @@ class SudokuGame:
 
 
 def create_button_grid(game: SudokuGame) -> list:
+    """Create 9x9 grid buttons ONLY (no number buttons)"""
     keyboard = []
     
-    # 1. 9x9 Grid
     for i in range(9):
         row_buttons = []
         for j in range(9):
@@ -270,34 +270,14 @@ def create_button_grid(game: SudokuGame) -> list:
             row_buttons.append(btn)
         keyboard.append(row_buttons)
     
-    # 2. Separator
-    keyboard.append([InlineKeyboardButton("───────────────", callback_data="sep_main")])
-    
-    # 3. 3x3 Number Keypad (Perfectly fits Telegram width & looks like real Sudoku pad)
+    # Action buttons only
     keyboard.append([
-        InlineKeyboardButton("1", callback_data="n1", style=ButtonStyle.PRIMARY),
-        InlineKeyboardButton("2", callback_data="n2", style=ButtonStyle.PRIMARY),
-        InlineKeyboardButton("3", callback_data="n3", style=ButtonStyle.PRIMARY),
-    ])
-    keyboard.append([
-        InlineKeyboardButton("4", callback_data="n4", style=ButtonStyle.PRIMARY),
-        InlineKeyboardButton("5", callback_data="n5", style=ButtonStyle.PRIMARY),
-        InlineKeyboardButton("6", callback_data="n6", style=ButtonStyle.PRIMARY),
-    ])
-    keyboard.append([
-        InlineKeyboardButton("7", callback_data="n7", style=ButtonStyle.PRIMARY),
-        InlineKeyboardButton("8", callback_data="n8", style=ButtonStyle.PRIMARY),
-        InlineKeyboardButton("9", callback_data="n9", style=ButtonStyle.PRIMARY),
-    ])
-    
-    # 4. Action Buttons
-    keyboard.append([
-        InlineKeyboardButton("💡 Hint (-5%)", callback_data="hint", style=ButtonStyle.SUCCESS),
-        InlineKeyboardButton("↩️ Undo (-10%)", callback_data="undo", style=ButtonStyle.DANGER)
+        InlineKeyboardButton(" Hint (-5%)", callback_data="hint", style=ButtonStyle.SUCCESS),
+        InlineKeyboardButton("️ Undo (-10%)", callback_data="undo", style=ButtonStyle.DANGER)
     ])
     
     keyboard.append([
-        InlineKeyboardButton("🔄 New Game", callback_data="newgame", style=ButtonStyle.PRIMARY)
+        InlineKeyboardButton(" New Game", callback_data="newgame", style=ButtonStyle.PRIMARY)
     ])
     
     return keyboard
@@ -311,8 +291,15 @@ async def send_game_image(query_or_msg, game: SudokuGame, is_callback: bool = Fa
     caption = (
         f"🎮 *Sudoku* ({game.difficulty.title()})\n"
         f"👤 {game.starter_name}\n"
-        f"💡 {MAX_HINTS - game.hints_used} | ❌ {game.errors}/{MAX_ERRORS}"
+        f"💡 {MAX_HINTS - game.hints_used} | ❌ {game.errors}/{MAX_ERRORS}\n\n"
     )
+    
+    # Add instruction if cell is selected
+    if game.selected_cell:
+        row, col = game.selected_cell
+        caption += f"✅ Selected: Row {row+1}, Col {col+1}\n📝 Type a number (1-9) to fill!"
+    else:
+        caption += "👆 Tap a 🔴 cell, then type a number (1-9)"
     
     try:
         if is_callback:
@@ -360,11 +347,15 @@ def update_user_stats(user_id: int, difficulty: str, points: int) -> None:
 async def start_cmd(client: Client, message: Message) -> None:
     text = (
         "🎮 *Axiom Sudoku Master*\n\n"
-        "🧩 *Commands:*\n"
+        "🧩 *How to Play:*\n"
+        "1. Tap a 🔴 cell\n"
+        "2. Type a number (1-9)\n"
+        "3. Cell will be filled!\n\n"
+        "*Commands:*\n"
         "/new - Start medium game\n"
         "/easy /medium /hard /expert\n"
         "/stats - Your statistics\n"
-        "/check - Check someone's stats (reply to them)\n"
+        "/check - Check someone's stats (reply)\n"
         "/leaderboard - Top players\n"
         "/undo - Undo last move (-10% points)\n"
         "/hint - Get hint (-5% points)"
@@ -408,10 +399,10 @@ async def stats_cmd(client: Client, message: Message) -> None:
     stats = get_user_stats(user_id)
     text = (
         f"📊 *Your Statistics*\n\n"
-        f"🏆 Total Points: {stats['total_points']}\n"
+        f" Total Points: {stats['total_points']}\n"
         f"✅ Games Won: {stats['games_won']}\n\n"
         f"🟢 Easy: {stats.get('easy', 0)}\n"
-        f"🟡 Medium: {stats.get('medium', 0)}\n"
+        f" Medium: {stats.get('medium', 0)}\n"
         f"🟠 Hard: {stats.get('hard', 0)}\n"
         f"🔴 Expert: {stats.get('expert', 0)}"
     )
@@ -486,13 +477,83 @@ async def undo_cmd(client: Client, message: Message) -> None:
     success, msg = game.undo_last_move()
     
     if success:
-        await message.reply_text(f"↩️ {msg}\n💰 Penalty: {penalty} points deducted")
+        await message.reply_text(f"↩️ {msg}\n Penalty: {penalty} points deducted")
         await send_game_image(message, game, is_callback=False)
     else:
         await message.reply_text(msg)
 
 
-@app.on_callback_query(filters.regex(r"^(c\d{2}|n\d|hint|undo|newgame|sep)"))
+@app.on_message(filters.command("hint"))
+async def hint_cmd(client: Client, message: Message) -> None:
+    user_id = message.from_user.id
+    if user_id not in user_games:
+        return await message.reply_text("❌ No active game!")
+    
+    game = user_games[user_id]['game']
+    if game.hints_used >= MAX_HINTS:
+        return await message.reply_text("⛔ Max hints reached!")
+    
+    penalty = int(SCORES.get(game.difficulty, 100) * 0.05)
+    _, msg = game.get_hint()
+    await message.reply_text(f"💡 Hint applied! (-{penalty} points)")
+    await send_game_image(message, game, is_callback=False)
+
+
+# TEXT INPUT HANDLER - User types number after selecting cell
+@app.on_message(filters.text & ~filters.command)
+async def text_input_handler(client: Client, message: Message) -> None:
+    user_id = message.from_user.id
+    
+    if user_id not in user_games:
+        return
+    
+    game_data = user_games[user_id]
+    if game_data['starter_id'] != user_id:
+        return
+    
+    game = game_data['game']
+    
+    # Check if user has selected a cell
+    if game.selected_cell is None:
+        return await message.reply_text("⚠️ First tap a 🔴 cell on the grid!")
+    
+    # Get the text input
+    text = message.text.strip()
+    
+    # Validate input (must be single digit 1-9)
+    if text not in ['1', '2', '3', '4', '5', '6', '7', '8', '9']:
+        return await message.reply_text("❌ Please type a number between 1 and 9!")
+    
+    num = int(text)
+    row, col = game.selected_cell
+    
+    # Fill the cell
+    success, msg = game.fill_cell(row, col, num)
+    
+    if success:
+        await message.reply_text(f"✅ Filled ({row+1},{col+1}) with {num}")
+        game.selected_cell = None
+        
+        # Check if puzzle is complete
+        if game.completed:
+            score = game.calculate_score()
+            update_user_stats(user_id, game.difficulty, score)
+            win_msg = (
+                f"🏆 *SOLVED!*\n\n"
+                f"📊 Difficulty: {game.difficulty.title()}\n"
+                f"💡 Hints: {game.hints_used}\n"
+                f"❌ Errors: {game.errors}\n"
+                f"⭐ Points: {score}\n\n"
+                f"Use /stats to see your total!"
+            )
+            await message.reply_text(win_msg, parse_mode=ParseMode.MARKDOWN)
+        
+        await send_game_image(message, game, is_callback=False)
+    else:
+        await message.reply_text(f"❌ {msg}")
+
+
+@app.on_callback_query(filters.regex(r"^(c\d{2}|hint|undo|newgame|sep)"))
 async def button_callback(client: Client, query: CallbackQuery) -> None:
     user_id = query.from_user.id
     
@@ -535,46 +596,18 @@ async def button_callback(client: Client, query: CallbackQuery) -> None:
         await query.answer()
         return
 
+    # Handle Cell Selection
     if data.startswith("c") and len(data) == 3:
         row, col = int(data[1]), int(data[2])
         if game.initial_puzzle[row][col] != 0:
             return await query.answer("🔒 Fixed cell!", show_alert=True)
         game.selected_cell = (row, col)
-        await query.answer(f"Selected: ({row+1},{col+1})\nTap a number!")
-        
-    elif data.startswith("n") and len(data) == 2:
-        if game.selected_cell is None:
-            return await query.answer("⚠️ First tap 🔴 cell!", show_alert=True)
-        
-        num = int(data[1])
-        row, col = game.selected_cell
-        
-        success, msg = game.fill_cell(row, col, num)
-        
-        if success:
-            await query.answer(msg)
-            game.selected_cell = None
-            
-            if game.completed:
-                score = game.calculate_score()
-                update_user_stats(user_id, game.difficulty, score)
-                win_msg = (
-                    f"🏆 *SOLVED!*\n\n"
-                    f"📊 Difficulty: {game.difficulty.title()}\n"
-                    f"💡 Hints: {game.hints_used}\n"
-                    f"❌ Errors: {game.errors}\n"
-                    f"⭐ Points: {score}\n\n"
-                    f"Use /stats to see your total!"
-                )
-                await query.message.reply_text(win_msg, parse_mode=ParseMode.MARKDOWN)
-            
-            await send_game_image(query, game, is_callback=True)
-        else:
-            await query.answer(f"❌ {msg}", show_alert=True)
+        await query.answer(f"Selected: ({row+1},{col+1})\nNow type a number (1-9)!")
+        await send_game_image(query, game, is_callback=True)
 
 
 if __name__ == "__main__":
-    logger.info("🚀 Axiom Sudoku Bot starting...")
+    logger.info(" Axiom Sudoku Bot starting...")
     logger.info(f"📦 Redis: {'Connected' if redis_client else 'In-Memory'}")
     try:
         app.run()
