@@ -290,8 +290,6 @@ async def send_game_image(message_or_query, game: SudokuGame, is_callback: bool 
         await message_or_query.reply_photo(photo=img_bytes, caption=caption, reply_markup=reply_markup, parse_mode="markdown")
 
 
-# ================= COMMANDS =================
-
 @app.on_message(filters.command("start"))
 async def start_cmd(client: Client, message: Message):
     welcome_text = (
