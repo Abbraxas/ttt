@@ -120,10 +120,10 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
                 button_style = ButtonStyle.DANGER  # Red for X
             elif cell_value == 'O':
                 button_text = "⭕"
-                button_style = ButtonStyle.SUCCESS  # Green for O
+                button_style = ButtonStyle.PRIMARY  # Green for O
             else:
-                button_text = "·"
-                button_style = ButtonStyle.PRIMARY  # Blue/Neutral for empty
+                button_text = " "
+                button_style = ButtonStyle.SUCCESS  # Blue/Neutral for empty
             
             button = InlineKeyboardButton(
                 text=button_text,
