@@ -1,9 +1,17 @@
+#!/usr/bin/env python3
+"""
+Axiom Chess Bot - WITH PROPER BOARD IMAGES
+Green/Blue Buttons + Real-time Image Updates
+"""
+
 import os
 import logging
 import chess
+import io
 from pyrogram import Client, filters
-from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery
+from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, InputMediaPhoto
 from pyrogram.enums import ButtonStyle, ParseMode
+from PIL import Image, ImageDraw, ImageFont
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -20,193 +28,259 @@ except:
 
 app = Client("chess_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
-# Game Storage: chat_id -> { 'board': chess.Board, 'selected': square }
+# Load fonts
+try:
+    FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 36)
+    FONT_SMALL = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20)
+except:
+    FONT = ImageFont.load_default()
+    FONT_SMALL = ImageFont.load_default()
+
 games = {}
 
 # Unicode Chess Pieces
 PIECES = {
-    'P': '♙', 'N': '♘', 'B': '♗', 'R': '♖', 'Q': '♕', 'K': '♔',
+    'P': '♙', 'N': '♘', 'B': '♗', 'R': '♖', 'Q': '', 'K': '♔',
     'p': '♟', 'n': '♞', 'b': '♝', 'r': '♜', 'q': '♛', 'k': '♚'
 }
 
 def get_piece_symbol(piece):
-    if piece is None: return ' '
-    return PIECES.get(piece.symbol(), ' ')
+    if piece is None: return ''
+    return PIECES.get(piece.symbol(), '')
 
-def create_chess_keyboard(board: chess.Board, selected_square: int = None) -> InlineKeyboardMarkup:
-    """Generates 8x8 keyboard with ButtonStyles"""
-    keyboard = []
+def draw_chess_board_image(board: chess.Board, selected_square: int = None) -> io.BytesIO:
+    """Draw chess board with pieces using PIL"""
+    size = 600
+    cell = size // 8
+    img = Image.new('RGB', (size, size + 60), '#1a1a2e')  # Extra space for status
+    d = ImageDraw.Draw(img)
     
-    # Chess board is 8x8. We iterate from rank 8 down to rank 1.
-    for rank in range(8, 0, -1):
-        row_buttons = []
-        for file in range(1, 9):
-            square = chess.square(file - 1, rank - 1)
-            piece = board.piece_at(square)
-            symbol = get_piece_symbol(piece)
-            
-            # Determine Button Style (Checkerboard pattern)
-            # If (rank + file) is even -> Light square (Green)
-            # If (rank + file) is odd -> Dark square (Blue/Primary)
+    # Draw checkerboard
+    for rank in range(8):
+        for file in range(8):
+            square = chess.square(file, 7 - rank)  # Flip for visual
             is_light = (rank + file) % 2 == 0
+            
+            # Colors
+            if is_light:
+                color = '#f0d9b5'  # Light beige
+            else:
+                color = '#b58863'  # Dark brown
             
             # Highlight selected square
             if square == selected_square:
-                style = ButtonStyle.DANGER # Red highlight for selection
-            elif is_light:
-                style = ButtonStyle.SUCCESS # Green
-            else:
-                style = ButtonStyle.PRIMARY # Blue
+                color = '#fff599'  # Yellow highlight
             
-            # Callback data: 'sq_e4' format
+            x1 = file * cell
+            y1 = rank * cell
+            x2 = x1 + cell
+            y2 = y1 + cell
+            
+            d.rectangle([x1, y1, x2, y2], fill=color)
+            
+            # Draw piece
+            piece = board.piece_at(square)
+            if piece:
+                symbol = get_piece_symbol(piece)
+                # White pieces in black, Black pieces in white for contrast
+                text_color = '#000' if piece.color == chess.WHITE else '#fff'
+                
+                # Center the piece
+                bbox = d.textbbox((0, 0), symbol, font=FONT)
+                text_width = bbox[2] - bbox[0]
+                text_height = bbox[3] - bbox[1]
+                text_x = x1 + (cell - text_width) // 2
+                text_y = y1 + (cell - text_height) // 2
+                
+                d.text((text_x, text_y), symbol, fill=text_color, font=FONT)
+    
+    # Draw coordinates
+    for i in range(8):
+        # Files (a-h)
+        file_letter = chr(ord('a') + i)
+        d.text((i * cell + cell - 20, size - 18), file_letter, fill='#fff', font=FONT_SMALL)
+        # Ranks (1-8)
+        d.text((2, (7-i) * cell + 2), str(i+1), fill='#fff', font=FONT_SMALL)
+    
+    # Draw status bar at bottom
+    status_y = size
+    d.rectangle([0, status_y, size, size + 60], fill='#000')
+    
+    turn = "White's Turn" if board.turn == chess.WHITE else "Black's Turn"
+    if board.is_checkmate():
+        winner = "Black" if board.turn == chess.WHITE else "White"
+        status = f"CHECKMATE! {winner} Wins!"
+    elif board.is_stalemate():
+        status = "STALEMATE! Draw"
+    elif board.is_check():
+        status = f"{turn} (CHECK!)"
+    else:
+        status = turn
+    
+    d.text((10, status_y + 20), status, fill='#0f0' if board.turn == chess.WHITE else '#f00', font=FONT)
+    
+    buf = io.BytesIO()
+    img.save(buf, 'PNG')
+    buf.seek(0)
+    return buf
+
+def create_chess_keyboard(board: chess.Board, selected_square: int = None) -> InlineKeyboardMarkup:
+    """Create 8x8 keyboard with ButtonStyles"""
+    keyboard = []
+    
+    for rank in range(7, -1, -1):  # 8 to 1 (bottom to top for White)
+        row_buttons = []
+        for file in range(8):  # a to h
+            square = chess.square(file, rank)
+            piece = board.piece_at(square)
+            symbol = get_piece_symbol(piece)
+            
+            # Checkerboard pattern
+            is_light = (rank + file) % 2 == 0
+            
+            if square == selected_square:
+                style = ButtonStyle.DANGER  # Red for selection
+            elif is_light:
+                style = ButtonStyle.SUCCESS  # Green
+            else:
+                style = ButtonStyle.PRIMARY  # Blue
+            
             sq_name = chess.square_name(square)
             btn = InlineKeyboardButton(
-                text=f"{symbol}", 
-                callback_data=f"sq_{sq_name}", 
+                text=f"{symbol}" if symbol else "·",
+                callback_data=f"sq_{sq_name}",
                 style=style
             )
             row_buttons.append(btn)
-        
         keyboard.append(row_buttons)
     
-    # Add Status/Controls row at the bottom
-    status_text = "White's Turn" if board.turn == chess.WHITE else "Black's Turn"
+    # Status row
+    turn = "White" if board.turn == chess.WHITE else "Black"
     if board.is_checkmate():
-        status_text = f"Checkmate! {'Black' if board.turn == chess.WHITE else 'White'} wins!"
-    elif board.is_stalemate():
-        status_text = "Stalemate! Draw."
+        status = f"🏆 {turn} Wins!"
     elif board.is_check():
-        status_text += " (CHECK!)"
+        status = f"️ {turn}'s Turn (CHECK!)"
+    else:
+        status = f"{turn}'s Turn"
     
-    keyboard.append([InlineKeyboardButton(f"♟ {status_text}", callback_data="status")])
+    keyboard.append([InlineKeyboardButton(f"♟ {status}", callback_data="status")])
     keyboard.append([InlineKeyboardButton("🔄 New Game", callback_data="new_game", style=ButtonStyle.DANGER)])
     
     return InlineKeyboardMarkup(keyboard)
+
+async def send_or_edit_board(chat_id: int, board: chess.Board, selected: int = None, message=None, caption: str = ""):
+    """Send new board or edit existing one"""
+    img = draw_chess_board_image(board, selected)
+    keyboard = create_chess_keyboard(board, selected)
+    
+    try:
+        if message:
+            await message.edit_media(
+                InputMediaPhoto(media=img, caption=caption),
+                reply_markup=keyboard
+            )
+        else:
+            await app.send_photo(chat_id, photo=img, caption=caption, reply_markup=keyboard)
+    except Exception as e:
+        logger.error(f"Send error: {e}")
 
 @app.on_message(filters.command("start"))
 async def start_cmd(client: Client, message: Message):
     text = (
         "♟ **Axiom Chess Bot**\n\n"
-        "Play chess right here in Telegram!\n\n"
-        "**How to play:**\n"
-        "1. Tap a piece to select it (turns Red)\n"
-        "2. Tap a valid square to move\n"
-        "3. Invalid moves will be rejected\n\n"
-        "**Commands:**\n"
-        "/new - Start a new game"
+        "**How to Play:**\n"
+        "1. Tap your piece to select (turns Red)\n"
+        "2. Tap valid square to move\n"
+        "3. Board image updates automatically!\n\n"
+        "/new - Start new game"
     )
     await message.reply_text(text, parse_mode=ParseMode.MARKDOWN)
 
 @app.on_message(filters.command("new"))
 async def new_game_cmd(client: Client, message: Message):
     chat_id = message.chat.id
-    # Initialize new board
     board = chess.Board()
-    games[chat_id] = {
-        'board': board,
-        'selected': None
-    }
+    games[chat_id] = {'board': board, 'selected': None}
     
-    keyboard = create_chess_keyboard(board)
-    await message.reply_photo(
-        # You can generate an image here if you want, but for now let's just send text + buttons
-        # Actually, let's send a clean text message with the board representation
-        photo="https://upload.wikimedia.org/wikipedia/commons/thumb/d/d5/Chess_Board.svg/800px-Chess_Board.svg.png", # Generic chess board image
-        caption="♟ **New Chess Game Started!**\nWhite to move.",
-        reply_markup=keyboard,
-        parse_mode=ParseMode.MARKDOWN
-    )
+    caption = "♟ **New Game Started!**\nWhite to move.\n\nSelect a piece to begin!"
+    await send_or_edit_board(chat_id, board, None, caption=caption)
 
 @app.on_callback_query(filters.regex(r"^sq_([a-h][1-8])$"))
 async def square_click(client: Client, query: CallbackQuery):
     chat_id = query.message.chat.id
     if chat_id not in games:
-        return await query.answer("Start a new game with /new first!", show_alert=True)
+        return await query.answer("Start with /new", show_alert=True)
     
     game_data = games[chat_id]
-    board: chess.Board = game_data['board']
+    board = game_data['board']
     selected = game_data['selected']
-    target_sq_name = query.data.split("_")[1]
-    target_sq = chess.parse_square(target_sq_name)
+    target_sq = chess.parse_square(query.data.split("_")[1])
     
-    # CASE 1: No piece selected yet
+    # No piece selected
     if selected is None:
         piece = board.piece_at(target_sq)
-        # Can only select own piece
         if piece and piece.color == board.turn:
             game_data['selected'] = target_sq
-            # Update message to show selection (Red button)
-            keyboard = create_chess_keyboard(board, selected_square=target_sq)
-            await query.message.edit_reply_markup(reply_markup=keyboard)
-            await query.answer(f"Selected {target_sq_name.upper()}")
+            caption = f"Selected {chess.square_name(target_sq).upper()}. Now tap destination."
+            await send_or_edit_board(chat_id, board, target_sq, query.message, caption)
+            await query.answer()
         else:
             await query.answer("Select your own piece!", show_alert=True)
-            
-    # CASE 2: Piece already selected
     else:
-        # If tapping the same square, deselect
+        # Same square - deselect
         if selected == target_sq:
             game_data['selected'] = None
-            keyboard = create_chess_keyboard(board)
-            await query.message.edit_reply_markup(reply_markup=keyboard)
-            await query.answer("Deselected")
+            caption = "♟ Game in progress. Select a piece."
+            await send_or_edit_board(chat_id, board, None, query.message, caption)
+            await query.answer()
             return
-            
-        # Try to make the move
+        
+        # Try move
         move = chess.Move(selected, target_sq)
         
-        # Check for promotion (auto-queen for simplicity)
+        # Auto-promote to Queen
         if move.promotion is None and board.piece_at(selected).piece_type == chess.PAWN:
-            if target_sq >= 56 or target_sq <= 7: # Rank 1 or 8
+            if target_sq >= 56 or target_sq <= 7:
                 move.promotion = chess.QUEEN
         
         if move in board.legal_moves:
             board.push(move)
-            game_data['selected'] = None # Reset selection
+            game_data['selected'] = None
             
-            # Check game end
-            caption = "♟ **Move Made!**\n"
+            # Update caption
+            turn = "White" if board.turn == chess.WHITE else "Black"
             if board.is_checkmate():
-                winner = "Black" if board.turn == chess.WHITE else "White"
-                caption += f"🏆 **Checkmate! {winner} wins!**"
-            elif board.is_stalemate():
-                caption += " **Stalemate! Draw.**"
+                caption = f"🏆 **CHECKMATE! {turn} Wins!**"
             elif board.is_check():
-                caption += "️ **Check!**"
+                caption = f"️ **{turn}'s Turn (CHECK!)**"
             else:
-                turn = "White" if board.turn == chess.WHITE else "Black"
-                caption += f"➡️ **{turn}'s turn**"
-                
-            await query.message.edit_caption(caption=caption, parse_mode=ParseMode.MARKDOWN)
-            keyboard = create_chess_keyboard(board)
-            await query.message.edit_reply_markup(reply_markup=keyboard)
+                caption = f"**{turn}'s Turn**\nSelect a piece to move."
+            
+            await send_or_edit_board(chat_id, board, None, query.message, caption)
             await query.answer("Move successful!")
         else:
-            # Invalid move - maybe select the new piece if it's theirs
+            # Maybe select new piece
             piece = board.piece_at(target_sq)
             if piece and piece.color == board.turn:
                 game_data['selected'] = target_sq
-                keyboard = create_chess_keyboard(board, selected_square=target_sq)
-                await query.message.edit_reply_markup(reply_markup=keyboard)
-                await query.answer(f"Invalid move. Selected {target_sq_name.upper()}")
+                caption = f"Selected {chess.square_name(target_sq).upper()}. Tap destination."
+                await send_or_edit_board(chat_id, board, target_sq, query.message, caption)
+                await query.answer()
             else:
                 await query.answer("Invalid move!", show_alert=True)
 
-@app.on_callback_query(filters.regex("^new_game$"))
-async def restart_game(client: Client, query: CallbackQuery):
-    chat_id = query.message.chat.id
-    board = chess.Board()
-    games[chat_id] = {'board': board, 'selected': None}
-    
-    keyboard = create_chess_keyboard(board)
-    await query.message.edit_caption(caption="♟ **New Game Started!**\nWhite to move.", parse_mode=ParseMode.MARKDOWN)
-    await query.message.edit_reply_markup(reply_markup=keyboard)
-    await query.answer("Game restarted!")
-
-@app.on_callback_query(filters.regex("^status$"))
-async def status_query(client: Client, query: CallbackQuery):
-    await query.answer("Just watching the board!", show_alert=False)
+@app.on_callback_query(filters.regex("^(new_game|status)$"))
+async def other_callbacks(client: Client, query: CallbackQuery):
+    if query.data == "new_game":
+        chat_id = query.message.chat.id
+        board = chess.Board()
+        games[chat_id] = {'board': board, 'selected': None}
+        caption = "♟ **New Game!**\nWhite to move."
+        await send_or_edit_board(chat_id, board, None, query.message, caption)
+        await query.answer("Game restarted!")
+    else:
+        await query.answer()
 
 if __name__ == "__main__":
-    logger.info("♟ Chess Bot Started")
+    logger.info("♟ Chess Bot Started - With Images")
     app.run()
