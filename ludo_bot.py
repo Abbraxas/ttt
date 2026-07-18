@@ -206,7 +206,8 @@ async def inline_query(client: Client, query: InlineQuery):
 @app.on_callback_query(filters.regex("^join_"))
 async def join_game(client: Client, query: CallbackQuery):
     """Second player joins"""
-    game_id = query.data.split("_")[1]
+    parts = query.data.split("_")
+    game_id = f"{parts[1]}_{parts[2]}_{parts[3]}"
     if game_id not in games:
         return await query.answer("Game not found!", show_alert=True)
     
