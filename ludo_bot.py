@@ -10,7 +10,7 @@ import io
 from typing import Dict, List
 
 from pyrogram import Client, filters
-from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, InputMediaPhoto
 from pyrogram.enums import ParseMode
 from PIL import Image, ImageDraw, ImageFont
 from dotenv import load_dotenv
