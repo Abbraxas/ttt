@@ -183,7 +183,7 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
 def get_mode_keyboard() -> InlineKeyboardMarkup:
     """Create mode selection keyboard"""
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("👥 Play with Friend", callback_data="mode_friend", style-ButtonStyle.SUCCESS)],
+        [InlineKeyboardButton("👥 Play with Friend", callback_data="mode_friend", style=ButtonStyle.SUCCESS)],
         [InlineKeyboardButton("🤖 Play with Axiom", callback_data="mode_ai", style=ButtonStyle.PRIMARY)]
     ])
 
