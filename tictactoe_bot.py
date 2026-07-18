@@ -115,16 +115,15 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
             position = row * 3 + col
             cell_value = game.board[position]
             
-            # Determine button text
             if cell_value == 'X':
                 button_text = "❌"
+                button_style = ButtonStyle.DANGER  # Red for X
             elif cell_value == 'O':
                 button_text = "⭕"
+                button_style = ButtonStyle.SUCCESS  # Green for O
             else:
-                button_text = " "  # Empty cell dot
-            
-            # ALL buttons GREEN by default
-            button_style = ButtonStyle.SUCCESS
+                button_text = "·"
+                button_style = ButtonStyle.PRIMARY  # Blue/Neutral for empty
             
             button = InlineKeyboardButton(
                 text=button_text,
@@ -132,7 +131,6 @@ def create_game_keyboard(game: TicTacToeGame) -> InlineKeyboardMarkup:
                 style=button_style
             )
             buttons_row.append(button)
-        
         keyboard.append(buttons_row)
     
     # Add status row
