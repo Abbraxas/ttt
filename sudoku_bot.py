@@ -210,7 +210,7 @@ def create_button_grid(game: SudokuGame) -> list:
             cell_id = f"c{i}{j}"
             
             if num == 0:
-                btn = InlineKeyboardButton("🔴", callback_data=cell_id, style=ButtonStyle.DANGER)
+                btn = InlineKeyboardButton("", callback_data=cell_id, style=ButtonStyle.DANGER)
             else:
                 btn = InlineKeyboardButton(f"{num}", callback_data=cell_id, style=ButtonStyle.SUCCESS)
             
