@@ -24,7 +24,7 @@ try:
 except:
     exit(1)
 
-app = Client("chess_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
+app = Client("chess", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
 # Game Storage: chat_id -> { 'board': chess.Board, 'selected': square }
 games = {}
