@@ -32,13 +32,15 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Config
+API_ID = int(os.getenv("API_ID"))
+API_HASH = os.getenv("API_HASH")
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
+REDIS_URL = os.getenv("REDIS_URL")
 MAX_HINTS = 5
 MAX_ERRORS = 10
 
 # Initialize Pyrogram Client
-app = Client("sudoku_bot", bot_token=BOT_TOKEN)
+app = Client("sudoku_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
 # Initialize Redis
 try:
