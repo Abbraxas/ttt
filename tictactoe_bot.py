@@ -203,7 +203,7 @@ async def join_game_cmd(client: Client, message: Message):
     # Find active game for this user
     user_game_id = player_games.get(message.from_user.id)
     if user_game_id and user_game_id in games:
-        return await message.reply("⛔ You already have an active game!", delete_after=5)
+        return await message.reply("⛔ You already have an active game!")
     
     # Find game where player2 is None
     target_game = None
@@ -216,14 +216,14 @@ async def join_game_cmd(client: Client, message: Message):
             break
     
     if not target_game:
-        return await message.reply("❌ No active game to join! Use /newttt to create one.", delete_after=5)
+        return await message.reply("❌ No active game to join! Use /newttt to create one.")
     
     # Join the game
     target_game.player2['id'] = message.from_user.id
     target_game.player2['name'] = message.from_user.first_name
     player_games[message.from_user.id] = target_game_id
     
-    await message.reply("✅ Joined as Player 2 (⭕)! Game started.", delete_after=5)
+    await message.reply("✅ Joined as Player 2 (⭕)! Game started.")
     
     # Update game message
     keyboard = create_game_keyboard(target_game)
@@ -335,12 +335,12 @@ async def my_game_cmd(client: Client, message: Message):
     game_id = player_games.get(user_id)
     
     if not game_id or game_id not in games:
-        return await message.reply("❌ No active game! Use /newttt to start.", delete_after=5)
+        return await message.reply("❌ No active game! Use /newttt to start.")
     
     game = games[game_id]
     caption = get_game_caption(game)
     
-    await message.reply(caption, parse_mode=ParseMode.HTML, delete_after=10)
+    await message.reply(caption, parse_mode=ParseMode.HTML)
 
 if __name__ == "__main__":
     logger.info("⭕ Tic-Tac-Toe Bot Started")
