@@ -287,6 +287,45 @@ async def new_game_command(client: Client, message: Message):
     except:
         pass
 
+@app.on_message(filters.command("newgame"))
+async def reset_game_command(client: Client, message: Message):
+    """Reset existing Tic-Tac-Toe game"""
+    chat_id = message.chat.id
+    
+    if chat_id not in active_games:
+        return await message.reply(
+            "𝐍‌σ ᴧᴄᴛɪᴠє ɢᴧϻє ғσυηᴅ!\n"
+            "𝐔‌sє /newttt ᴛσ ᴄꝛєᴧᴛє ᴧ ηєᴡ ɢᴧϻє.",
+            parse_mode=ParseMode.MARKDOWN
+        )
+    
+    game = active_games[chat_id]
+    
+    # Check if user is a player in this game
+    if message.from_user.id not in [game.player1['id'], game.player2['id']]:
+        return await message.reply(
+            "⛔️ 𝐘‌συ ᴧꝛє ησᴛ ᴘᴧꝛᴛ σғ ᴛʜɪs ɢᴧϻє!",
+            parse_mode=ParseMode.MARKDOWN
+        )
+    
+    # Reset game state
+    game.board = [''] * 9
+    game.current_turn = 'X'
+    game.winner = None
+    game.game_over = False
+    game.moves_count = 0
+    game.selected_cell = None
+    
+    await message.reply(
+        "🔄 𝐆‌ᴧϻє ꝛєsᴛᴧꝛᴛєᴅ!\n"
+        "❌ 𝐗‌ ɢσєs ғɪꝛsᴛ!",
+        parse_mode=ParseMode.MARKDOWN
+    )
+    
+    # Update the main game board message
+    await send_game_message(chat_id, game)
+
+
 @app.on_message(filters.command("join"))
 async def join_game_command(client: Client, message: Message):
     """Join existing game as Player 2"""
