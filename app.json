@@ -1,0 +1,25 @@
+{
+  "name": "Axiom Tic-Tac-Toe Bot",
+  "description": "Telegram Tic-Tac-Toe game bot",
+  "repository": "https://github.com/Abbraxas/ttt",
+  "env": {
+    "API_ID": {
+      "description": "API ID from my.telegram.org",
+      "required": true
+    },
+    "API_HASH": {
+      "description": "API hash from my.telegram.org",
+      "required": true
+    },
+    "TELEGRAM_BOT_TOKEN": {
+      "description": "Bot token from @BotFather",
+      "required": true
+    }
+  },
+  "buildpacks": [
+    { "url": "heroku/python" }
+  ],
+  "formation": {
+    "worker": { "quantity": 1 }
+  }
+}
